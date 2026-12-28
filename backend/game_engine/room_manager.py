@@ -16,10 +16,17 @@ import uuid
 from datetime import datetime
 from dataclasses import dataclass, field
 from game_engine.game_state import GameState
+from security.moderation import (
+    MAX_CHAT_MESSAGE_LENGTH,
+    MAX_LOBBY_CHAT_LENGTH,
+    validate_chat_message,
+    validate_player_name,
+    validate_room_name,
+    validate_spectator_name,
+)
+from security.rate_limiter import chat_rate_limiter
 
 GRACE_PERIOD_SECONDS = 120.0
-MAX_CHAT_MESSAGE_LENGTH = 200
-MAX_LOBBY_CHAT_LENGTH = 150
 VALID_CHAT_STAGES = ('pre_match', 'in_match', 'post_match')
 STATUS_TO_CHAT_STAGE = {
     'waiting':  'pre_match',
@@ -69,9 +76,12 @@ class RoomPlayer:
 
 
 class Room:
-    def __init__(self, code: str, is_private: bool, max_players: int = 4, deck_count: int = 1):
+    def __init__(self, code: str, is_private: bool, max_players: int = 4, deck_count: int = 1,
+                 room_name: str | None = None, chat_disabled: bool = False):
         self.code = code
+        self.name: str | None = validate_room_name(room_name) if room_name is not None else None
         self.is_private = is_private
+        self.chat_disabled: bool = bool(chat_disabled)
         self.max_players = max(2, min(10, max_players))
         self.deck_count = max(1, min(6, deck_count))
         self.status = 'waiting'  # 'waiting', 'playing', 'finished'
@@ -182,16 +192,14 @@ class Room:
                 raise ValueError("Chat is available only in the lobby")
             raise ValueError(f"Chat stage '{stage}' is not active for room status '{self.status}'")
 
-        if not isinstance(text, str):
-            raise ValueError("Message must be text")
-        cleaned = text.strip()
-        if not cleaned:
-            raise ValueError("Message cannot be empty")
-        if len(cleaned) > max_length:
-            if truncate:
-                cleaned = cleaned[:max_length]
-            else:
-                raise ValueError(f"Message exceeds maximum length of {max_length} characters")
+        if self.chat_disabled:
+            raise ValueError("Chat is disabled for this room.")
+
+        cleaned = validate_chat_message(
+            text,
+            max_length=max_length,
+            truncate=truncate,
+        )
 
         # Neutralize HTML/script injection while preserving normal readable punctuation
         safe_text = html.escape(cleaned, quote=False)
@@ -354,7 +362,7 @@ class Room:
     def add_spectator(self, name: str, sid: str | None = None) -> RoomSpectator:
         if self.status == 'finished':
             raise ValueError("This match has already finished and cannot accept new spectators")
-        clean_name = (name or 'Spectator').strip()[:16] or 'Spectator'
+        clean_name = validate_spectator_name(name)
         spec_id = f"spec_{uuid.uuid4().hex[:8]}"
         spec = RoomSpectator(id=spec_id, name=clean_name, sid=sid, connected=True)
         self.spectators[spec_id] = spec
@@ -383,8 +391,9 @@ class Room:
         if self.status != 'waiting':
             raise ValueError(f"Game in room {self.code} is already in progress")
 
+        clean_name = validate_player_name(name)
         pid = f"usr_{uuid.uuid4().hex[:8]}"
-        player = RoomPlayer(id=pid, name=name, sid=sid, is_host=is_host, status='connected')
+        player = RoomPlayer(id=pid, name=clean_name, sid=sid, is_host=is_host, status='connected')
         self.players[pid] = player
         if is_host:
             self.host_id = pid
@@ -441,7 +450,7 @@ class Room:
 
     def to_lobby_summary(self) -> dict:
         active_spectators = [s.to_summary() for s in self.spectators.values() if s.connected]
-        return {
+        summary = {
             'code':            self.code,
             'is_private':      self.is_private,
             'status':          self.status,
@@ -455,6 +464,11 @@ class Room:
             'spectators':      active_spectators,
             'activity_log':    self.activity_log[::-1],  # Newest first
         }
+        if self.name:
+            summary['room_name'] = self.name
+        if self.chat_disabled:
+            summary['chat_disabled'] = True
+        return summary
 
 
 class RoomManager:
@@ -475,10 +489,20 @@ class RoomManager:
 
     def create_room(self, host_name: str, is_private: bool = True,
                     max_players: int = 4, deck_count: int = 1,
-                    sid: str | None = None) -> tuple[Room, RoomPlayer]:
+                    sid: str | None = None, room_name: str | None = None,
+                    chat_disabled: bool = False) -> tuple[Room, RoomPlayer]:
+        clean_host_name = validate_player_name(host_name)
+        clean_room_name = validate_room_name(room_name) if room_name is not None else None
         code = self._generate_code()
-        room = Room(code=code, is_private=is_private, max_players=max_players, deck_count=deck_count)
-        host = room.add_player(name=host_name, sid=sid, is_host=True)
+        room = Room(
+            code=code,
+            is_private=is_private,
+            max_players=max_players,
+            deck_count=deck_count,
+            room_name=clean_room_name,
+            chat_disabled=chat_disabled,
+        )
+        host = room.add_player(name=clean_host_name, sid=sid, is_host=True)
         self.rooms[code] = room
         return room, host
 
@@ -615,6 +639,7 @@ class RoomManager:
                 all_left = all(p.status == 'left' for p in room.players.values())
                 if all_left:
                     self.rooms.pop(room.code, None)
+                    chat_rate_limiter.clear_prefix(f"{room.code}:")
             return room, player
         return None, None
 
@@ -626,6 +651,7 @@ class RoomManager:
         # If in waiting room and no players left, clean up
         if room.status == 'waiting' and len(room.players) == 0:
             self.rooms.pop(room.code, None)
+            chat_rate_limiter.clear_prefix(f"{room.code}:")
             return None
         # If finished and all players left AND no connected spectators remain, clean up
         if room.status == 'finished':
@@ -633,6 +659,7 @@ class RoomManager:
             any_spectators = any(s.connected for s in room.spectators.values())
             if all_left and not any_spectators:
                 self.rooms.pop(room.code, None)
+                chat_rate_limiter.clear_prefix(f"{room.code}:")
                 return None
         return room
 
@@ -660,6 +687,7 @@ class RoomManager:
             any_spectators = any(s.connected for s in room.spectators.values())
             if all_left and not any_spectators:
                 self.rooms.pop(room.code, None)
+                chat_rate_limiter.clear_prefix(f"{room.code}:")
         return room, spec
 
     def get_spectator_by_sid(self, sid: str) -> tuple[Room | None, RoomSpectator | None]:
@@ -683,6 +711,7 @@ class RoomManager:
                 any_spectators = any(s.connected for s in room.spectators.values())
                 if all_left and not any_spectators:
                     self.rooms.pop(room.code, None)
+                    chat_rate_limiter.clear_prefix(f"{room.code}:")
             return room, spec
         return None, None
 

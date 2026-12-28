@@ -46,3 +46,12 @@ class Config:
     MAX_PLAYERS = 10
     MIN_DECKS   = 1
     MAX_DECKS   = 6
+
+    # ── Platform Chat Control Preparation (CrazyGames Phase 1) ──
+    # Defaults to False so existing website & Android TWA retain full chat.
+    # Set CRAZYGAMES_CHAT_DISABLED=true (or CHAT_DISABLED=true) on a dedicated
+    # server deployment or as a kill-switch to enforce server-side chat disable.
+    CHAT_DISABLED = (
+        os.environ.get('CRAZYGAMES_CHAT_DISABLED', '').lower() in ('true', '1', 'yes')
+        or os.environ.get('CHAT_DISABLED', '').lower() in ('true', '1', 'yes')
+    )

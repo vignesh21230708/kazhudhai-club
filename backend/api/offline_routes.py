@@ -7,6 +7,7 @@ card play validation, normal & attack round resolution, and game completion.
 from flask import Blueprint, request, jsonify
 import uuid
 from game_engine.game_state import GameState
+from security.moderation import validate_player_name
 
 offline_bp = Blueprint('offline', __name__, url_prefix='/api/offline')
 
@@ -19,10 +20,21 @@ HUMAN_PLAYER_ID = 'human'
 @offline_bp.route('/start', methods=['POST'])
 def start():
     """Start a new offline game session."""
-    data = request.get_json() or {}
-    player_name  = (data.get('playerName') or 'Player').strip()[:16]
-    player_count = max(2, min(10, int(data.get('playerCount', 4))))
-    num_decks    = max(1, min(6, int(data.get('deckCount', 1))))
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Invalid request payload.'}), 400
+
+    raw_player_name = data['playerName'] if 'playerName' in data else 'Player'
+    try:
+        player_name = validate_player_name(raw_player_name)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+
+    try:
+        player_count = max(2, min(10, int(data.get('playerCount', 4))))
+        num_decks    = max(1, min(6, int(data.get('deckCount', 1))))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Invalid player count or deck count.'}), 400
     difficulty   = data.get('difficulty', 'medium')
 
     ai_names = [

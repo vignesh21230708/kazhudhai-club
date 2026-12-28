@@ -321,25 +321,46 @@ const MenuUI = (() => {
         rooms.forEach(r => {
           const card = document.createElement('div');
           card.className = 'public-room-card';
-          card.innerHTML = `
-            <div class="room-card-info">
-              <div class="room-card-title">
-                <span>Room</span>
-                <span class="room-code-tag">${r.code}</span>
-              </div>
-              <div class="room-card-meta">
-                <span>👤 Host: ${r.hostName}</span>
-                <span>🪑 ${r.playerCount}/${r.maxPlayers} Seats</span>
-                <span>🃏 ${r.deckCount} Deck${r.deckCount > 1 ? 's' : ''}</span>
-              </div>
-            </div>
-            <button class="action-btn-sm" ${r.playerCount >= r.maxPlayers ? 'disabled' : ''}>
-              ${r.playerCount >= r.maxPlayers ? 'Full' : 'Join'}
-            </button>
-          `;
 
-          const joinBtn = card.querySelector('button');
-          if (joinBtn && r.playerCount < r.maxPlayers) {
+          const info = document.createElement('div');
+          info.className = 'room-card-info';
+
+          const title = document.createElement('div');
+          title.className = 'room-card-title';
+          const roomLabel = document.createElement('span');
+          roomLabel.textContent = 'Room';
+          const codeTag = document.createElement('span');
+          codeTag.className = 'room-code-tag';
+          codeTag.textContent = String(r.code || '');
+          title.appendChild(roomLabel);
+          title.appendChild(codeTag);
+
+          const meta = document.createElement('div');
+          meta.className = 'room-card-meta';
+          const hostSpan = document.createElement('span');
+          hostSpan.textContent = `👤 Host: ${String(r.hostName || 'Host')}`;
+          const seatsSpan = document.createElement('span');
+          seatsSpan.textContent = `🪑 ${Number(r.playerCount) || 0}/${Number(r.maxPlayers) || 0} Seats`;
+          const decksCount = Number(r.deckCount) || 1;
+          const deckSpan = document.createElement('span');
+          deckSpan.textContent = `🃏 ${decksCount} Deck${decksCount > 1 ? 's' : ''}`;
+          meta.appendChild(hostSpan);
+          meta.appendChild(seatsSpan);
+          meta.appendChild(deckSpan);
+
+          info.appendChild(title);
+          info.appendChild(meta);
+
+          const isFull = (Number(r.playerCount) || 0) >= (Number(r.maxPlayers) || 0);
+          const joinBtn = document.createElement('button');
+          joinBtn.className = 'action-btn-sm';
+          joinBtn.disabled = isFull;
+          joinBtn.textContent = isFull ? 'Full' : 'Join';
+
+          card.appendChild(info);
+          card.appendChild(joinBtn);
+
+          if (!isFull) {
             joinBtn.addEventListener('click', () => {
               const name = document.getElementById('online-player-name').value.trim() || 'Player';
               Storage.savePlayerName(name);
@@ -583,6 +604,16 @@ const MenuUI = (() => {
   // ── Waiting Room / Lobby Modal ──
   let _seenLobbyMsgIds = new Set();
 
+  function _isPlatformChatDisabled() {
+    // UI-only preparation for future CrazyGames disableChat flag.
+    // Server-side Config.CHAT_DISABLED / room.chat_disabled remains authoritative.
+    return !!(
+      typeof window !== 'undefined' &&
+      window.KAZHUDHAI_PLATFORM_CONFIG &&
+      window.KAZHUDHAI_PLATFORM_CONFIG.disableChat === true
+    );
+  }
+
   function _bindWaitingRoom() {
     const copyBtn = document.getElementById('btn-copy-room-code');
     if (copyBtn) {
@@ -677,6 +708,12 @@ const MenuUI = (() => {
     // Room code
     const codeEl = document.getElementById('waiting-room-code');
     if (codeEl) codeEl.textContent = roomSummary.code;
+
+    // Platform chat-disable UI prep (no-op on existing website & Android TWA)
+    const lobbyChatBox = document.getElementById('lobby-chat-box');
+    if (lobbyChatBox) {
+      lobbyChatBox.classList.toggle('hidden', _isPlatformChatDisabled() || !!roomSummary.chat_disabled);
+    }
 
     // Badge
     const badgeEl = document.getElementById('waiting-room-badge');

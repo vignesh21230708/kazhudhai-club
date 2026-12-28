@@ -9,8 +9,11 @@ and real-time game activity history synchronization.
 import os
 from flask import request
 from flask_socketio import emit, join_room, leave_room
-from game_engine.room_manager import room_manager
+from config import Config
+from game_engine.room_manager import STATUS_TO_CHAT_STAGE, room_manager
 from game_engine.deck import SUIT_SYMBOLS
+from security.moderation import MAX_CHAT_MESSAGE_LENGTH, MAX_LOBBY_CHAT_LENGTH
+from security.rate_limiter import chat_rate_limiter
 
 
 def register_socket_events(socketio):
@@ -187,10 +190,19 @@ def register_socket_events(socketio):
     @socketio.on('create_room')
     def handle_create_room(data):
         try:
-            player_name = (data.get('playerName') or 'Player').strip()
+            data = data or {}
+            player_name = data['playerName'] if 'playerName' in data else 'Player'
+            room_name   = data.get('roomName') if 'roomName' in data else None
             is_private  = bool(data.get('isPrivate', True))
-            max_players = int(data.get('maxPlayers', 4))
-            deck_count  = int(data.get('deckCount', 1))
+            raw_max_players = data.get('maxPlayers', 4)
+            raw_deck_count  = data.get('deckCount', 1)
+            if isinstance(raw_max_players, bool) or isinstance(raw_deck_count, bool):
+                return {'success': False, 'message': 'Invalid player count or deck count.'}
+            try:
+                max_players = int(raw_max_players)
+                deck_count  = int(raw_deck_count)
+            except (TypeError, ValueError):
+                return {'success': False, 'message': 'Invalid player count or deck count.'}
 
             room, host = room_manager.create_room(
                 host_name=player_name,
@@ -198,6 +210,7 @@ def register_socket_events(socketio):
                 max_players=max_players,
                 deck_count=deck_count,
                 sid=request.sid,
+                room_name=room_name,
             )
             _clear_voice_peers(room)
             join_room(room.code)
@@ -223,7 +236,8 @@ def register_socket_events(socketio):
     @socketio.on('join_room')
     def handle_join_room(data):
         try:
-            player_name     = (data.get('playerName') or 'Player').strip()
+            data = data or {}
+            player_name     = data['playerName'] if 'playerName' in data else 'Player'
             room_code       = (data.get('roomCode') or '').strip().upper()
             reconnect_token = data.get('reconnectToken')
 
@@ -729,12 +743,10 @@ def register_socket_events(socketio):
             data = data or {}
             room_code    = (data.get('roomCode') or '').strip().upper()
             sender_id    = data.get('spectatorId') or data.get('playerId') or data.get('senderId')
-            message_text = (data.get('message') or '').strip()
+            message_text = data.get('message')
 
-            if not message_text:
+            if not isinstance(message_text, str) or not message_text.strip():
                 return {'success': False, 'message': 'Message cannot be empty'}
-            if len(message_text) > 150:
-                message_text = message_text[:150]
 
             room = room_manager.get_room(room_code)
             if not room:
@@ -743,6 +755,9 @@ def register_socket_events(socketio):
             # Strict server-side lobby enforcement: pre-match lobby chat disabled once match starts
             if room.status != 'waiting':
                 return {'success': False, 'message': 'Chat is only available in the lobby'}
+
+            if Config.CHAT_DISABLED or getattr(room, 'chat_disabled', False):
+                return {'success': False, 'message': 'Chat is currently disabled.'}
 
             caller_spec = room.get_spectator_by_sid(request.sid)
             if caller_spec is not None:
@@ -755,12 +770,25 @@ def register_socket_events(socketio):
                     return {'success': False, 'message': 'Unauthorized: socket does not match sender identity'}
                 verified_sender_id = auth_player.id
 
+            # Verify sender is actually active in this room before consuming rate-limit quota
+            if verified_sender_id in room.players:
+                p_check = room.players[verified_sender_id]
+                if not p_check.connected or p_check.status != 'connected':
+                    return {'success': False, 'message': 'Player is not active in the room'}
+            elif verified_sender_id in room.spectators:
+                if not room.spectators[verified_sender_id].connected:
+                    return {'success': False, 'message': 'Spectator is not active in the room'}
+
+            allowed, retry_after = chat_rate_limiter.allow(f"{room.code}:{verified_sender_id}")
+            if not allowed:
+                return {'success': False, 'message': chat_rate_limiter.format_retry_message(retry_after)}
+
             chat_msg = room.add_stage_chat_message(
                 stage='pre_match',
                 sender_id=verified_sender_id,
                 text=message_text,
-                max_length=150,
-                truncate=True,
+                max_length=MAX_LOBBY_CHAT_LENGTH,
+                truncate=False,
             )
 
             emit('lobby_chat_message', chat_msg, room=room.code)
@@ -782,6 +810,9 @@ def register_socket_events(socketio):
             if not room:
                 return {'success': False, 'message': 'Room not found'}
 
+            if Config.CHAT_DISABLED or getattr(room, 'chat_disabled', False):
+                return {'success': False, 'message': 'Chat is currently disabled.'}
+
             caller_spec = room.get_spectator_by_sid(request.sid)
             if caller_spec is not None:
                 if sender_id and sender_id != caller_spec.id:
@@ -793,11 +824,33 @@ def register_socket_events(socketio):
                     return {'success': False, 'message': 'Unauthorized: socket does not match sender identity'}
                 verified_sender_id = auth_player.id
 
+            # Verify stage & active membership before consuming rate-limit quota
+            expected_stage = STATUS_TO_CHAT_STAGE.get(room.status)
+            if stage not in STATUS_TO_CHAT_STAGE.values():
+                return {'success': False, 'message': f'Invalid chat stage: {stage}'}
+            if expected_stage != stage:
+                if stage == 'pre_match':
+                    return {'success': False, 'message': 'Chat is available only in the lobby'}
+                return {'success': False, 'message': f"Chat stage '{stage}' is not active for room status '{room.status}'"}
+            if not isinstance(message_text, str) or not message_text.strip():
+                return {'success': False, 'message': 'Message cannot be empty'}
+            if verified_sender_id in room.players:
+                p_check = room.players[verified_sender_id]
+                if not p_check.connected or p_check.status != 'connected':
+                    return {'success': False, 'message': 'Player is not active in the room'}
+            elif verified_sender_id in room.spectators:
+                if not room.spectators[verified_sender_id].connected:
+                    return {'success': False, 'message': 'Spectator is not active in the room'}
+
+            allowed, retry_after = chat_rate_limiter.allow(f"{room.code}:{verified_sender_id}")
+            if not allowed:
+                return {'success': False, 'message': chat_rate_limiter.format_retry_message(retry_after)}
+
             chat_msg = room.add_stage_chat_message(
                 stage=stage,
                 sender_id=verified_sender_id,
                 text=message_text,
-                max_length=200,
+                max_length=MAX_CHAT_MESSAGE_LENGTH,
                 truncate=False,
             )
 
@@ -814,8 +867,13 @@ def register_socket_events(socketio):
     def handle_join_as_spectator(data):
         try:
             data = data or {}
-            room_code      = (data.get('roomCode') or '').strip().upper()
-            spectator_name = (data.get('spectatorName') or data.get('playerName') or 'Spectator').strip()
+            room_code = (data.get('roomCode') or '').strip().upper()
+            if 'spectatorName' in data:
+                spectator_name = data['spectatorName']
+            elif 'playerName' in data:
+                spectator_name = data['playerName']
+            else:
+                spectator_name = 'Spectator'
 
             room, spec = room_manager.join_as_spectator(
                 room_code=room_code,

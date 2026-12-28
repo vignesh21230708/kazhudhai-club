@@ -103,8 +103,18 @@ const App = (() => {
    * - Rapid bursts immediately replace content and reset timer via sequence counter.
    * - Preserves full chat history in the chat panel.
    */
+  function _isPlatformChatDisabled() {
+    // UI-only preparation for future CrazyGames disableChat flag.
+    // Server-side Config.CHAT_DISABLED / room.chat_disabled remains authoritative.
+    return !!(
+      typeof window !== 'undefined' &&
+      window.KAZHUDHAI_PLATFORM_CONFIG &&
+      window.KAZHUDHAI_PLATFORM_CONFIG.disableChat === true
+    );
+  }
+
   function _showRecentChatNotification(msg) {
-    if (!msg || !msg.text) return;
+    if (!msg || !msg.text || _isPlatformChatDisabled()) return;
     const el = document.getElementById('chat-recent-toast');
     const senderEl = document.getElementById('chat-recent-sender');
     const textEl = document.getElementById('chat-recent-text');
@@ -393,6 +403,7 @@ const App = (() => {
   }
 
   function toggleInMatchChat() {
+    if (_isPlatformChatDisabled()) return;
     const drawer = document.getElementById('ingame-chat-drawer');
     if (!drawer) return;
     const willOpen = drawer.classList.contains('hidden');
@@ -493,7 +504,7 @@ const App = (() => {
   }
 
   function handleStageChatMessage(msg) {
-    if (!msg || !msg.stage) return;
+    if (!msg || !msg.stage || _isPlatformChatDisabled()) return;
     // Strict room isolation on client as well as server
     const currentRoom = (typeof OnlineClient !== 'undefined' && OnlineClient.getRoomCode) ? OnlineClient.getRoomCode() : null;
     if (currentRoom && msg.room_code && msg.room_code !== currentRoom) return;
@@ -682,13 +693,21 @@ const App = (() => {
 
     const item = document.createElement('div');
     item.className = 'activity-item';
-    item.innerHTML = `
-      <span class="activity-item-icon">${act.icon || 'ℹ️'}</span>
-      <div class="activity-item-content">
-        <span class="activity-item-msg">${act.message}</span>
-        <span class="activity-item-time">${act.timestamp || ''}</span>
-      </div>
-    `;
+    const iconEl = document.createElement('span');
+    iconEl.className = 'activity-item-icon';
+    iconEl.textContent = act.icon || 'ℹ️';
+    const contentEl = document.createElement('div');
+    contentEl.className = 'activity-item-content';
+    const msgEl = document.createElement('span');
+    msgEl.className = 'activity-item-msg';
+    msgEl.textContent = act.message || '';
+    const timeEl = document.createElement('span');
+    timeEl.className = 'activity-item-time';
+    timeEl.textContent = act.timestamp || '';
+    contentEl.appendChild(msgEl);
+    contentEl.appendChild(timeEl);
+    item.appendChild(iconEl);
+    item.appendChild(contentEl);
 
     if (prepend) {
       list.insertBefore(item, list.firstChild);
@@ -702,11 +721,16 @@ const App = (() => {
       waitingList.querySelector('.empty-activity-hint')?.remove();
       const waitingItem = document.createElement('div');
       waitingItem.className = 'waiting-activity-item';
-      waitingItem.innerHTML = `
-        <span>${act.icon || 'ℹ️'}</span>
-        <span>${act.message}</span>
-        <span class="activity-time">${act.timestamp || ''}</span>
-      `;
+      const wIcon = document.createElement('span');
+      wIcon.textContent = act.icon || 'ℹ️';
+      const wMsg = document.createElement('span');
+      wMsg.textContent = act.message || '';
+      const wTime = document.createElement('span');
+      wTime.className = 'activity-time';
+      wTime.textContent = act.timestamp || '';
+      waitingItem.appendChild(wIcon);
+      waitingItem.appendChild(wMsg);
+      waitingItem.appendChild(wTime);
       waitingList.insertBefore(waitingItem, waitingList.firstChild);
     }
 
@@ -1133,7 +1157,7 @@ const App = (() => {
     } else {
       const isSpec = !!(typeof OnlineClient !== 'undefined' && OnlineClient.isSpectator && OnlineClient.isSpectator());
       if (postPanel) postPanel.classList.remove('hidden');
-      if (postChatBox) postChatBox.classList.remove('hidden');
+      if (postChatBox) postChatBox.classList.toggle('hidden', _isPlatformChatDisabled());
       if (createNewBtn) {
         // Stage 2.3: Create New Room is ALWAYS available and enabled
         createNewBtn.classList.remove('hidden');

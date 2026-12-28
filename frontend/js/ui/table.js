@@ -681,13 +681,28 @@ const TableUI = (() => {
     if (voiceControls && spec) voiceControls.classList.add('hidden');
   }
 
+  function _isPlatformChatDisabled() {
+    // UI-only preparation for future CrazyGames disableChat flag.
+    // Server-side Config.CHAT_DISABLED / room.chat_disabled remains authoritative.
+    return !!(
+      typeof window !== 'undefined' &&
+      window.KAZHUDHAI_PLATFORM_CONFIG &&
+      window.KAZHUDHAI_PLATFORM_CONFIG.disableChat === true
+    );
+  }
+
   /**
    * Stage 3 & 4: Show or hide online-only HUD controls (spectator eye counter & in-match chat).
    */
   function setOnlineControlsVisible(isOnline, isSpectator = false) {
     if (!DOM.btnSpectatorList) _cache();
     if (DOM.btnSpectatorList) DOM.btnSpectatorList.classList.toggle('hidden', !isOnline);
-    if (DOM.btnIngameChat) DOM.btnIngameChat.classList.toggle('hidden', !isOnline);
+    const hideChat = !isOnline || _isPlatformChatDisabled();
+    if (DOM.btnIngameChat) DOM.btnIngameChat.classList.toggle('hidden', hideChat);
+    if (hideChat) {
+      const chatDrawer = document.getElementById('ingame-chat-drawer');
+      if (chatDrawer) chatDrawer.classList.add('hidden');
+    }
     if (!isOnline && DOM.spectatorPopover) DOM.spectatorPopover.classList.add('hidden');
     if (isSpectator) {
       const voiceControls = document.getElementById('hud-voice-controls');
