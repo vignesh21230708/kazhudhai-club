@@ -338,6 +338,7 @@ async function testCase(sdkObj, label) {
 const fs = require('fs');
 const vm = require('vm');
 const platformJs = fs.readFileSync('frontend/js/utils/platform.js', 'utf8');
+const offlineEngineJs = fs.readFileSync('frontend/js/game/offline-engine.js', 'utf8');
 const offlineJs = fs.readFileSync('frontend/js/game/offline-client.js', 'utf8');
 const onlineJs = fs.readFileSync('frontend/js/game/online-client.js', 'utf8');
 
@@ -356,10 +357,13 @@ const fakeSocket = {
 
 const ctx = {
   console,
+  crypto: require('crypto').webcrypto,
   fetch: async (url) => {
     fetchedUrls.push(url);
-    return { ok: true, json: async () => ({ game_id: 'g1' }) };
+    throw new Error('NETWORK_FORBIDDEN_IN_CRAZYGAMES_OFFLINE');
   },
+  XMLHttpRequest: function() { throw new Error('XHR_FORBIDDEN'); },
+  WebSocket: function() { throw new Error('WS_FORBIDDEN'); },
   io: (url, opts) => {
     socketCall = { url, opts };
     return fakeSocket;
@@ -372,30 +376,50 @@ const ctx = {
   document: { referrer: '', getElementById: () => null, querySelectorAll: () => [] },
   navigator: { userAgent: 'Mozilla/5.0' },
   showToast: () => {},
-  setTimeout, clearTimeout, setInterval, clearInterval, AbortController, Promise, Set, Object, String, Boolean, Error, Date, encodeURIComponent,
+  setTimeout, clearTimeout, setInterval, clearInterval, AbortController, Promise, Set, Map, Array, Object, String, Number, Boolean, Math, Uint8Array, Uint32Array, Error, Date, encodeURIComponent,
 };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-vm.runInContext(platformJs + '\n' + offlineJs + '\n' + onlineJs + '\nglobalThis.OfflineClient = OfflineClient; globalThis.OnlineClient = OnlineClient;', ctx);
+vm.runInContext(platformJs + '\n' + offlineEngineJs + '\n' + offlineJs + '\n' + onlineJs + '\nglobalThis.OfflineEngine = OfflineEngine; globalThis.OfflineClient = OfflineClient; globalThis.OnlineClient = OnlineClient;', ctx);
 
 (async () => {
-  await ctx.OfflineClient.startGame({ playerName: 'Alice', playerCount: 4, deckCount: 1 });
-  await ctx.OfflineClient.playCard('AS');
-  await ctx.OfflineClient.step();
-  await ctx.OfflineClient.getState();
+  // Play a complete CrazyGames offline match to finish with ZERO network calls
+  let st = await ctx.OfflineClient.startGame({ playerName: 'Alice', playerCount: 4, deckCount: 1, difficulty: 'medium' });
+  const firstGameId = ctx.OfflineClient.getGameId();
+  if (!firstGameId || st.game_id !== firstGameId) throw new Error('Expected valid local gameId');
+  const polled = await ctx.OfflineClient.getState();
+  if (!polled || polled.game_id !== firstGameId) throw new Error('Expected valid local getState()');
 
-  const expected = [
-    'https://kazhudhai-club.onrender.com/api/offline/start',
-    'https://kazhudhai-club.onrender.com/api/offline/play',
-    'https://kazhudhai-club.onrender.com/api/offline/step',
-    'https://kazhudhai-club.onrender.com/api/offline/state?game_id=g1',
-  ];
-  for (let i = 0; i < expected.length; i++) {
-    if (fetchedUrls[i] !== expected[i]) {
-      throw new Error(`Expected ${expected[i]}, got ${fetchedUrls[i]}`);
+  let steps = 0;
+  while (st.status === 'playing' && steps < 3000) {
+    if (st.is_my_turn) {
+      const legal = st.legal_suit ? st.my_hand.filter(c => c.suit === st.legal_suit) : st.my_hand;
+      const pick = (legal.length ? legal : st.my_hand)[0];
+      const res = await ctx.OfflineClient.playCard(pick.id);
+      if (!res || res.status !== 'ok') throw new Error('Local playCard failed');
+      st = res.state;
+    } else {
+      const res = await ctx.OfflineClient.step();
+      if (!res || res.action_type !== 'ai_play') throw new Error('Local step failed');
+      st = res.state;
     }
+    steps += 1;
+  }
+  if (st.status !== 'finished') throw new Error('Offline match did not finish');
+
+  // Reset & restart cleanly
+  ctx.OfflineClient.reset();
+  if (ctx.OfflineClient.getGameId() !== null) throw new Error('Expected null gameId after reset');
+  if ((await ctx.OfflineClient.getState()) !== null) throw new Error('Expected null state after reset');
+  const restarted = await ctx.OfflineClient.startGame({ playerName: 'Alice', playerCount: 2, deckCount: 1, difficulty: 'easy' });
+  if (!restarted || restarted.status !== 'playing' || restarted.common_pile_count !== 0) {
+    throw new Error('Restart failed');
+  }
+  if (fetchedUrls.length !== 0) {
+    throw new Error('Expected ZERO network calls during CrazyGames offline play, got: ' + JSON.stringify(fetchedUrls));
   }
 
+  // Online mode must still connect to Render Socket.IO backend
   await ctx.OnlineClient.initConnection();
   if (!socketCall || socketCall.url !== 'https://kazhudhai-club.onrender.com') {
     throw new Error('Unexpected Socket.IO URL: ' + JSON.stringify(socketCall));
@@ -599,6 +623,58 @@ vm.runInContext(platformJs + '\n' + menuJs + '\n' + tableJs + '\n' + mainJs + '\
 })();
 """
         self.assertIn('MENU_AND_DYNAMIC_CHAT_OK', self._run_node(script))
+
+    def test_10_crazygames_bundle_offline_engine_order_and_no_fallback(self):
+        # 1. Verify CrazyGames fails closed instead of falling back to fetch if OfflineEngine missing
+        script = r"""
+const fs = require('fs');
+const vm = require('vm');
+const platformJs = fs.readFileSync('frontend/js/utils/platform.js', 'utf8');
+const offlineJs = fs.readFileSync('frontend/js/game/offline-client.js', 'utf8');
+let fetchCalled = false;
+const ctx = {
+  console,
+  fetch: async () => { fetchCalled = true; return { ok: true, json: async () => ({ game_id: 'bad' }) }; },
+  window: {
+    location: { hostname: 'builds.crazygames.com', protocol: 'https:', host: 'builds.crazygames.com' },
+    KAZHUDHAI_PLATFORM_CONFIG: { platform: 'crazygames', backendUrl: 'https://kazhudhai-club.onrender.com', disableChat: false },
+    addEventListener: () => {},
+  },
+  document: { referrer: '', getElementById: () => null, querySelectorAll: () => [] },
+  navigator: { userAgent: 'Mozilla/5.0' },
+  setTimeout, clearTimeout, AbortController, Promise, Set, Object, String, Boolean, Error, Date, encodeURIComponent,
+};
+ctx.globalThis = ctx;
+vm.createContext(ctx);
+vm.runInContext(platformJs + '\n' + offlineJs + '\nglobalThis.OfflineClient = OfflineClient;', ctx);
+(async () => {
+  let threw = false;
+  try {
+    await ctx.OfflineClient.startGame({ playerName: 'Alice', playerCount: 4, deckCount: 1 });
+  } catch (err) {
+    threw = true;
+  }
+  if (!threw) throw new Error('Expected error when OfflineEngine missing on CrazyGames');
+  if (fetchCalled) throw new Error('Must NEVER fall back to backend fetch on CrazyGames');
+  console.log('NO_FALLBACK_OK');
+})();
+"""
+        self.assertEqual(self._run_node(script), 'NO_FALLBACK_OK')
+
+        # 2. Verify bundle includes js/game/offline-engine.js exactly once BEFORE offline-client.js
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_dir = Path(tmpdir) / 'crazygames'
+            _, _, errors = build_crazygames(backend_url=DEFAULT_BACKEND_URL, output_dir=out_dir)
+            self.assertEqual(errors, [])
+            html = (out_dir / 'index.html').read_text(encoding='utf-8')
+            self.assertEqual(html.count('js/game/offline-engine.js'), 1)
+            self.assertLess(html.find('js/game/offline-engine.js'), html.find('js/game/offline-client.js'))
+            self.assertTrue((out_dir / 'js' / 'game' / 'offline-engine.js').exists())
+            self.assertFalse((out_dir / 'manifest.json').exists())
+            self.assertFalse((out_dir / 'service-worker.js').exists())
+            # Source frontend/index.html must remain untouched (no offline-engine.js injected)
+            src_html = (ROOT_DIR / 'frontend' / 'index.html').read_text(encoding='utf-8')
+            self.assertNotIn('js/game/offline-engine.js', src_html)
 
 
 if __name__ == '__main__':

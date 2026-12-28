@@ -33,14 +33,48 @@ const OfflineClient = (() => {
     }
   }
 
+  function _isCrazyGames() {
+    return (
+      typeof PlatformAdapter !== 'undefined' &&
+      typeof PlatformAdapter.isCrazyGames === 'function' &&
+      PlatformAdapter.isCrazyGames()
+    );
+  }
+
+  function _getLocalEngine() {
+    if (typeof OfflineEngine !== 'undefined' && OfflineEngine) {
+      return OfflineEngine;
+    }
+    if (typeof window !== 'undefined' && window.OfflineEngine) {
+      return window.OfflineEngine;
+    }
+    return null;
+  }
+
+  function _requireLocalEngine() {
+    const engine = _getLocalEngine();
+    if (!engine) {
+      throw new Error('Local offline game engine is unavailable.');
+    }
+    return engine;
+  }
+
   let _gameId = null;
 
   /**
    * Start a new offline game session.
+   * On CrazyGames: runs 100% locally via OfflineEngine (zero backend/network requests).
+   * On standalone website & Android TWA: retains existing /api/offline/* REST backend.
    * @param {object} config { playerName, playerCount, deckCount, difficulty }
    * @returns Promise resolving to initial game state
    */
   async function startGame(config) {
+    if (_isCrazyGames()) {
+      const engine = _requireLocalEngine();
+      const data = engine.startGame(config);
+      _gameId = data.game_id;
+      return data;
+    }
     const res = await _fetchWithTimeout(`${_getBase()}/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -62,6 +96,10 @@ const OfflineClient = (() => {
    */
   async function playCard(cardId) {
     if (!_gameId) return null;
+    if (_isCrazyGames()) {
+      const engine = _requireLocalEngine();
+      return engine.playCard(cardId);
+    }
     const res = await _fetchWithTimeout(`${_getBase()}/play`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -81,6 +119,10 @@ const OfflineClient = (() => {
    */
   async function step() {
     if (!_gameId) return null;
+    if (_isCrazyGames()) {
+      const engine = _requireLocalEngine();
+      return engine.step();
+    }
     const res = await _fetchWithTimeout(`${_getBase()}/step`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -95,6 +137,10 @@ const OfflineClient = (() => {
    */
   async function getState() {
     if (!_gameId) return null;
+    if (_isCrazyGames()) {
+      const engine = _requireLocalEngine();
+      return engine.getState();
+    }
     const res = await _fetchWithTimeout(`${_getBase()}/state?game_id=${encodeURIComponent(_gameId)}`);
     if (!res.ok) throw new Error(`State error: ${res.status}`);
     return res.json();
@@ -102,9 +148,19 @@ const OfflineClient = (() => {
 
   function reset() {
     _gameId = null;
+    if (_isCrazyGames()) {
+      const engine = _getLocalEngine();
+      if (engine && typeof engine.reset === 'function') {
+        engine.reset();
+      }
+    }
   }
 
   function getGameId() {
+    if (_isCrazyGames()) {
+      const engine = _getLocalEngine();
+      return engine && typeof engine.getGameId === 'function' ? engine.getGameId() : null;
+    }
     return _gameId;
   }
 

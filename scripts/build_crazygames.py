@@ -74,6 +74,19 @@ def _transform_index_html(html: str, backend_url: str) -> str:
         raise ValueError('index.html is missing closing </head> tag')
     html = html.replace('</head>', injection + '</head>', 1)
 
+    # 5. Inject pure client-side OfflineEngine strictly BEFORE offline-client.js
+    #    (CrazyGames bundle only; standalone website & Android TWA HTML remain untouched)
+    offline_client_tag = '<script src="js/game/offline-client.js"></script>'
+    offline_engine_tag = '<script src="js/game/offline-engine.js"></script>'
+    if offline_client_tag not in html:
+        raise ValueError('index.html is missing offline-client.js script tag')
+    if offline_engine_tag not in html:
+        html = html.replace(
+            offline_client_tag,
+            f'{offline_engine_tag}\n  {offline_client_tag}',
+            1,
+        )
+
     return html
 
 
@@ -165,6 +178,7 @@ def validate_bundle(bundle_dir: Path, backend_url: str) -> list[str]:
         'js/utils/platform.js',
         'js/utils/storage.js',
         'js/utils/sound.js',
+        'js/game/offline-engine.js',
         'js/game/offline-client.js',
         'js/game/online-client.js',
         'js/game/voice-client.js',
@@ -175,6 +189,18 @@ def validate_bundle(bundle_dir: Path, backend_url: str) -> list[str]:
     ):
         if not (bundle_dir / required_js).exists():
             errors.append(f'Missing required script: {required_js}')
+
+    # Ensure offline-engine.js is loaded exactly once and strictly BEFORE offline-client.js
+    engine_tag = 'js/game/offline-engine.js'
+    client_tag = 'js/game/offline-client.js'
+    engine_occurrences = html.count(engine_tag)
+    if engine_occurrences != 1:
+        errors.append(f'Expected exactly 1 {engine_tag} reference in index.html, found {engine_occurrences}')
+    else:
+        eng_idx = html.find(engine_tag)
+        cli_idx = html.find(client_tag)
+        if cli_idx != -1 and eng_idx >= cli_idx:
+            errors.append(f'{engine_tag} must load before {client_tag}')
 
     # Check total size stays well under CrazyGames 20 MB mobile limit
     total_bytes = sum(p.stat().st_size for p in bundle_dir.rglob('*') if p.is_file())
