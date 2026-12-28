@@ -42,6 +42,9 @@ def _validate_voice_signal(signal) -> tuple[bool, str]:
     if len(serialized.encode('utf-8')) > MAX_VOICE_SIGNAL_BYTES:
         return False, 'Voice signal payload too large'
 
+    if 'type' in signal and 'candidate' in signal:
+        return False, 'Voice signal cannot contain both SDP type and ICE candidate'
+
     if 'type' in signal:
         sig_type = signal.get('type')
         if sig_type not in _ALLOWED_SDP_TYPES:
@@ -59,6 +62,15 @@ def _validate_voice_signal(signal) -> tuple[bool, str]:
                 return False, 'Invalid ICE candidate field'
             if set(cand.keys()) - {'candidate', 'sdpMid', 'sdpMLineIndex', 'usernameFragment'}:
                 return False, 'Unexpected fields in ICE candidate'
+            nested_mid = cand.get('sdpMid')
+            if nested_mid is not None and not isinstance(nested_mid, str):
+                return False, 'Invalid nested sdpMid field'
+            nested_mline = cand.get('sdpMLineIndex')
+            if nested_mline is not None and (isinstance(nested_mline, bool) or not isinstance(nested_mline, int)):
+                return False, 'Invalid nested sdpMLineIndex field'
+            nested_ufrag = cand.get('usernameFragment')
+            if nested_ufrag is not None and not isinstance(nested_ufrag, str):
+                return False, 'Invalid nested usernameFragment field'
         elif not isinstance(cand, str):
             return False, 'Invalid ICE candidate field'
         sdp_mid = signal.get('sdpMid')
@@ -830,7 +842,7 @@ def register_socket_events(socketio):
                     emit('game_state', resync_state, to=request.sid)
                 except Exception:
                     pass
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('play_card', e, 'Unable to play card. Please try again.')
 
     @socketio.on('get_room_state')
     def handle_get_room_state(data):
@@ -1287,9 +1299,10 @@ def register_socket_events(socketio):
                 and room.status == 'playing'
                 and not _is_voice_restricted(room)
                 and not _is_spectator_socket(room)
-                and _get_authenticated_player(room, player_id) is not None
             ):
-                authorized_for_turn = True
+                player = _get_authenticated_player(room, player_id)
+                if player and player.connected is True and player.status == 'connected':
+                    authorized_for_turn = True
 
         if authorized_for_turn:
             turn_url = os.environ.get('TURN_SERVER_URL')

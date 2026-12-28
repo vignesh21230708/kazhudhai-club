@@ -683,5 +683,94 @@ process.exit(0);
         }, callback=True)['success'])
 
 
+    def test_15_phase31_f04_f05_f06_hardening(self):
+        c1, c2, c_spec = self._new_client(), self._new_client(), self._new_client()
+        r1 = c1.emit('create_room', {'playerName': 'Alice', 'maxPlayers': 2, 'deckCount': 1}, callback=True)
+        code, id1 = r1['room_code'], r1['player_id']
+        r2 = c2.emit('join_room', {'roomCode': code, 'playerName': 'Bob'}, callback=True)
+        id2 = r2['player_id']
+        rs = c_spec.emit('join_as_spectator', {'roomCode': code, 'spectatorName': 'Watcher'}, callback=True)
+        spec_id = rs['spectator_id']
+
+        room = room_manager.get_room(code)
+
+        # F-05: Waiting room -> STUN only
+        env_turn = {
+            'TURN_SERVER_URL': 'turn:relay.kazhudhai.club:3478',
+            'TURN_USERNAME': 'turnuser_secret',
+            'TURN_CREDENTIAL': 'turncred_secret',
+        }
+
+        def _has_turn(res):
+            return any('relay.kazhudhai.club' in str(s.get('urls')) for s in res.get('iceServers', []))
+
+        with patch.dict(os.environ, env_turn, clear=False):
+            self.assertFalse(_has_turn(c1.emit('get_ice_servers', {'roomCode': code, 'playerId': id1}, callback=True)))
+
+            # Start match
+            self.assertTrue(c1.emit('start_game', {'roomCode': code, 'playerId': id1}, callback=True)['success'])
+
+            # Connected active player receives TURN credentials
+            self.assertTrue(_has_turn(c1.emit('get_ice_servers', {'roomCode': code, 'playerId': id1}, callback=True)))
+
+            # Spectator receives STUN-only
+            self.assertFalse(_has_turn(c_spec.emit('get_ice_servers', {'roomCode': code, 'playerId': spec_id}, callback=True)))
+
+            # Disconnected player (connected=False) receives STUN-only
+            p1 = room.players[id1]
+            p1.connected = False
+            self.assertFalse(_has_turn(c1.emit('get_ice_servers', {'roomCode': code, 'playerId': id1}, callback=True)))
+            p1.connected = True
+
+            # Player with non-'connected' status (e.g. 'disconnected') receives STUN-only
+            p1.status = 'disconnected'
+            self.assertFalse(_has_turn(c1.emit('get_ice_servers', {'roomCode': code, 'playerId': id1}, callback=True)))
+            p1.status = 'connected'
+
+            # Finished room receives STUN-only
+            room.status = 'finished'
+            self.assertFalse(_has_turn(c1.emit('get_ice_servers', {'roomCode': code, 'playerId': id1}, callback=True)))
+            room.status = 'playing'
+
+        # F-04: play_card unexpected non-ValueError exception returns generic safe error (no secret leak)
+        with patch.object(room.game_state, 'play_card', side_effect=RuntimeError('INTERNAL_SECRET_TRACE=xyz')):
+            res_play_err = c1.emit('play_card', {'roomCode': code, 'playerId': id1, 'cardId': 'AS'}, callback=True)
+            self.assertFalse(res_play_err['success'])
+            self.assertEqual(res_play_err['message'], 'Unable to play card. Please try again.')
+            self.assertNotIn('INTERNAL_SECRET_TRACE', res_play_err['message'])
+            self.assertNotIn('RuntimeError', res_play_err['message'])
+
+        # F-04: intentional ValueError message is still preserved
+        with patch.object(room.game_state, 'play_card', side_effect=ValueError('You must follow the starting suit')):
+            res_val_err = c1.emit('play_card', {'roomCode': code, 'playerId': id1, 'cardId': 'AS'}, callback=True)
+            self.assertFalse(res_val_err['success'])
+            self.assertEqual(res_val_err['message'], 'You must follow the starting suit')
+
+        # F-06: reject mixed type+candidate & invalid nested candidate field types
+        bad_signals = [
+            {'type': 'offer', 'sdp': 'v=0\r\n', 'candidate': 'candidate:1 ...'},
+            {'candidate': {'candidate': 'candidate:1 ...', 'sdpMid': 123}},
+            {'candidate': {'candidate': 'candidate:1 ...', 'sdpMLineIndex': True}},
+            {'candidate': {'candidate': 'candidate:1 ...', 'sdpMLineIndex': '0'}},
+            {'candidate': {'candidate': 'candidate:1 ...', 'usernameFragment': 42}},
+            {'candidate': {'candidate': 'candidate:1 ...', 'extraKey': 'nope'}},
+        ]
+        for bad in bad_signals:
+            res = c1.emit('voice_signal', {'roomCode': code, 'playerId': id1, 'targetPeerId': id2, 'signal': bad}, callback=True)
+            self.assertFalse(res['success'], f'Expected rejection for signal: {bad!r}')
+
+        # F-06: valid offer, answer, flat ICE candidate, and nested ICE candidate pass
+        valid_signals = [
+            {'type': 'offer', 'sdp': 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n'},
+            {'type': 'answer', 'sdp': 'v=0\r\no=- 3 4 IN IP4 127.0.0.1\r\n'},
+            {'candidate': 'candidate:1 1 udp 2122260223 127.0.0.1 50000 typ host', 'sdpMid': '0', 'sdpMLineIndex': 0, 'usernameFragment': 'u1'},
+            {'candidate': {'candidate': 'candidate:1 1 udp 2122260223 127.0.0.1 50000 typ host', 'sdpMid': '0', 'sdpMLineIndex': 0, 'usernameFragment': 'u1'}},
+            {'candidate': {'candidate': '', 'sdpMid': None, 'sdpMLineIndex': None}},
+        ]
+        for good in valid_signals:
+            res = c1.emit('voice_signal', {'roomCode': code, 'playerId': id1, 'targetPeerId': id2, 'signal': good}, callback=True)
+            self.assertTrue(res['success'], f'Expected success for valid signal: {good!r}, got {res}')
+
+
 if __name__ == '__main__':
     unittest.main()
