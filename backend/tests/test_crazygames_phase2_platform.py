@@ -607,8 +607,8 @@ vm.runInContext(platformJs + '\n' + menuJs + '\n' + tableJs + '\n' + mainJs + '\
     if (!fetchedUrls.includes('https://kazhudhai-club.onrender.com/api/rooms/public')) {
       throw new Error('Expected Render public rooms URL in: ' + JSON.stringify(fetchedUrls));
     }
-    if (!fetchedUrls.includes('https://kazhudhai-club.onrender.com/api/health')) {
-      throw new Error('Expected Render health wakeup URL in: ' + JSON.stringify(fetchedUrls));
+    if (fetchedUrls.includes('https://kazhudhai-club.onrender.com/api/health')) {
+      throw new Error('CrazyGames initial startup must NOT poll /api/health: ' + JSON.stringify(fetchedUrls));
     }
     // Dynamic SDK disableChat=true immediately hides lobby chat & blocks in-match drawer
     getEl('lobby-chat-box').classList.remove('hidden');

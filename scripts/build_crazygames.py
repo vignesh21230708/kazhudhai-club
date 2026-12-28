@@ -31,6 +31,7 @@ EXCLUDED_TOP_LEVEL = frozenset({
     'manifest.json',
     'service-worker.js',
     '.well-known',
+    '_headers',
 })
 
 

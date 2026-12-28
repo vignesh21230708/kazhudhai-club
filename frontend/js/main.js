@@ -49,9 +49,324 @@ const Screens = (() => {
   return { go, current };
 })();
 
+// ── Branded Loading Screen Controller ──
+const LoadingScreen = (() => {
+  const MSG_INITIAL    = 'Preparing your table…';
+  const MSG_CONNECTING = 'Connecting to game server…';
+  const MSG_WAKING     = 'Taking a moment to wake up…';
+  const MSG_READY      = 'Your table is ready!';
+  const MSG_FAILURE    = 'Unable to reach the game server right now.';
+
+  const BACKEND_TIMEOUT_MS  = 75000;
+  const REQUEST_TIMEOUT_MS  = 12000;
+  const INITIAL_BACKOFF_MS  = 2000;
+  const MAX_BACKOFF_MS      = 5000;
+  const WAKING_HINT_MS      = 6000;
+  const SDK_INIT_TIMEOUT_MS = 4000;
+  const READY_FADE_DELAY_MS = 220;
+
+  let _overlayEl       = null;
+  let _statusEl        = null;
+  let _retryBtn        = null;
+  let _retryBound      = false;
+  let _started         = false;
+  let _frontendReady   = false;
+  let _backendReady    = false;
+  let _menuReady       = false;
+  let _isHidden        = false;
+  let _pollInFlight    = false;
+  let _pollToken       = 0;
+  let _pollTimer       = null;
+  let _fadeTimer       = null;
+  let _activeController = null;
+  let _onRetryCallback = null;
+
+  function _cacheDom() {
+    if (typeof document === 'undefined' || !document.getElementById) return false;
+    _overlayEl = document.getElementById('app-loading-screen');
+    _statusEl  = document.getElementById('app-loading-status');
+    _retryBtn  = document.getElementById('app-loading-retry');
+    return !!_overlayEl;
+  }
+
+  function _clearTimers() {
+    if (_pollTimer) {
+      clearTimeout(_pollTimer);
+      _pollTimer = null;
+    }
+    if (_fadeTimer) {
+      clearTimeout(_fadeTimer);
+      _fadeTimer = null;
+    }
+  }
+
+  function _abortInFlight() {
+    if (_activeController) {
+      try { _activeController.abort(); } catch (_) {}
+      _activeController = null;
+    }
+    _pollInFlight = false;
+  }
+
+  function _setStatus(text, isError = false) {
+    if (!_statusEl && !_cacheDom()) return;
+    if (_statusEl) {
+      _statusEl.textContent = text;
+    }
+    if (_overlayEl) {
+      _overlayEl.classList.toggle('is-error', !!isError);
+    }
+    if (_retryBtn) {
+      _retryBtn.classList.toggle('hidden', !isError);
+    }
+  }
+
+  function show(message = MSG_INITIAL) {
+    _cacheDom();
+    _isHidden = false;
+    if (_overlayEl) {
+      _overlayEl.classList.remove('is-hidden', 'is-error');
+      if (typeof _overlayEl.setAttribute === 'function') {
+        _overlayEl.setAttribute('aria-hidden', 'false');
+      }
+    }
+    _setStatus(message, false);
+  }
+
+  function _onRetryClick() {
+    if (typeof _onRetryCallback === 'function') {
+      _onRetryCallback();
+    } else {
+      startBackendHealthCheck();
+    }
+  }
+
+  function _bindRetry() {
+    if (_retryBound || !_retryBtn || typeof _retryBtn.addEventListener !== 'function') return;
+    _retryBtn.addEventListener('click', _onRetryClick);
+    _retryBound = true;
+  }
+
+  function _getHealthUrl() {
+    if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.buildApiUrl === 'function') {
+      return PlatformAdapter.buildApiUrl('/api/health');
+    }
+    return '/api/health';
+  }
+
+  function _tryFinish() {
+    if (_isHidden) return;
+    if (!_frontendReady || !_backendReady || !_menuReady) return;
+    _clearTimers();
+    _abortInFlight();
+    _setStatus(MSG_READY, false);
+    _isHidden = true;
+
+    const finalizeHide = () => {
+      if (_overlayEl) {
+        _overlayEl.classList.add('is-hidden');
+        if (typeof _overlayEl.setAttribute === 'function') {
+          _overlayEl.setAttribute('aria-hidden', 'true');
+        }
+      }
+    };
+
+    if (!_overlayEl) {
+      return;
+    }
+    _fadeTimer = setTimeout(finalizeHide, READY_FADE_DELAY_MS);
+  }
+
+  function markFrontendReady() {
+    _frontendReady = true;
+    _tryFinish();
+  }
+
+  function markMenuReady() {
+    _menuReady = true;
+    _tryFinish();
+  }
+
+  function markBackendReady() {
+    _backendReady = true;
+    _tryFinish();
+  }
+
+  function showFailure(message = MSG_FAILURE) {
+    _clearTimers();
+    _abortInFlight();
+    _setStatus(message, true);
+    if (_retryBtn && typeof _retryBtn.focus === 'function') {
+      try { _retryBtn.focus(); } catch (_) {}
+    }
+  }
+
+  function startBackendHealthCheck(options = {}) {
+    if (_backendReady) return Promise.resolve(true);
+    if (_pollInFlight) return Promise.resolve(false);
+
+    _cacheDom();
+    _bindRetry();
+    _onRetryCallback = () => startBackendHealthCheck(options);
+
+    const token = ++_pollToken;
+    const timeoutMs = (typeof options.timeoutMs === 'number' && options.timeoutMs > 0)
+      ? options.timeoutMs
+      : BACKEND_TIMEOUT_MS;
+    const startTime = Date.now();
+    let backoffMs = INITIAL_BACKOFF_MS;
+    let wakeHintShown = false;
+
+    _setStatus(MSG_CONNECTING, false);
+
+    return new Promise((resolve) => {
+      const checkOnce = () => {
+        if (token !== _pollToken || _backendReady) {
+          resolve(_backendReady);
+          return;
+        }
+        if (typeof fetch !== 'function') {
+          showFailure(MSG_FAILURE);
+          resolve(false);
+          return;
+        }
+        const elapsed = Date.now() - startTime;
+        if (elapsed >= timeoutMs) {
+          showFailure(MSG_FAILURE);
+          resolve(false);
+          return;
+        }
+        if (!wakeHintShown && elapsed >= WAKING_HINT_MS) {
+          wakeHintShown = true;
+          _setStatus(MSG_WAKING, false);
+        }
+
+        _pollInFlight = true;
+        const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        _activeController = controller;
+        const remainingMs = Math.max(500, timeoutMs - elapsed);
+        const perReqMs = Math.min(REQUEST_TIMEOUT_MS, remainingMs);
+        const reqTimer = controller ? setTimeout(() => {
+          try { controller.abort(); } catch (_) {}
+        }, perReqMs) : null;
+
+        fetch(_getHealthUrl(), {
+          method: 'GET',
+          cache: 'no-store',
+          signal: controller ? controller.signal : undefined,
+        })
+          .then((res) => {
+            if (reqTimer) clearTimeout(reqTimer);
+            if (_activeController === controller) _activeController = null;
+            _pollInFlight = false;
+            if (token !== _pollToken) {
+              resolve(false);
+              return;
+            }
+            if (res && res.ok) {
+              markBackendReady();
+              if (typeof options.onReady === 'function') options.onReady();
+              resolve(true);
+              return;
+            }
+            scheduleNext();
+          })
+          .catch(() => {
+            if (reqTimer) clearTimeout(reqTimer);
+            if (_activeController === controller) _activeController = null;
+            _pollInFlight = false;
+            if (token !== _pollToken) {
+              resolve(false);
+              return;
+            }
+            scheduleNext();
+          });
+      };
+
+      const scheduleNext = () => {
+        const elapsedNow = Date.now() - startTime;
+        if (elapsedNow >= timeoutMs) {
+          showFailure(MSG_FAILURE);
+          resolve(false);
+          return;
+        }
+        if (!wakeHintShown && elapsedNow >= WAKING_HINT_MS) {
+          wakeHintShown = true;
+          _setStatus(MSG_WAKING, false);
+        }
+        const waitMs = Math.min(backoffMs, Math.max(250, timeoutMs - elapsedNow));
+        backoffMs = Math.min(MAX_BACKOFF_MS, Math.round(backoffMs * 1.5));
+        _pollTimer = setTimeout(checkOnce, waitMs);
+      };
+
+      checkOnce();
+    });
+  }
+
+  function start(mode = 'web') {
+    if (_started) return;
+    _started = true;
+    _cacheDom();
+    _bindRetry();
+    show(MSG_INITIAL);
+
+    if (mode === 'crazygames') {
+      // CrazyGames offline play is 100% local: never poll Render during initial startup.
+      _backendReady = true;
+    }
+  }
+
+  function destroy() {
+    _pollToken += 1;
+    _clearTimers();
+    _abortInFlight();
+    if (_retryBound && _retryBtn && typeof _retryBtn.removeEventListener === 'function') {
+      _retryBtn.removeEventListener('click', _onRetryClick);
+      _retryBound = false;
+    }
+    _onRetryCallback = null;
+  }
+
+  function getState() {
+    return {
+      started: _started,
+      frontendReady: _frontendReady,
+      backendReady: _backendReady,
+      menuReady: _menuReady,
+      hidden: _isHidden,
+      pollInFlight: _pollInFlight,
+      isError: !!(_overlayEl && _overlayEl.classList.contains('is-error')),
+      statusText: _statusEl ? _statusEl.textContent : '',
+    };
+  }
+
+  return {
+    MSG_INITIAL,
+    MSG_CONNECTING,
+    MSG_WAKING,
+    MSG_READY,
+    MSG_FAILURE,
+    SDK_INIT_TIMEOUT_MS,
+    show,
+    start,
+    startBackendHealthCheck,
+    markFrontendReady,
+    markMenuReady,
+    markBackendReady,
+    showFailure,
+    destroy,
+    getState,
+  };
+})();
+
+if (typeof window !== 'undefined') {
+  window.LoadingScreen = LoadingScreen;
+}
+
 // ── Main Application Controller ──
 const App = (() => {
 
+  let _initialized     = false;
   let _currentConfig   = null;
   let _isOffline       = true;
   let _aiStepTimeout   = null;
@@ -677,7 +992,48 @@ const App = (() => {
     }
   }
 
+  function _waitWithTimeout(promise, timeoutMs) {
+    if (!promise || typeof promise.then !== 'function') {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve({ timedOut: true });
+      }, timeoutMs);
+      promise.then(
+        (val) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(val);
+        },
+        () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve({ error: true });
+        }
+      );
+    });
+  }
+
   function init() {
+    if (_initialized) return;
+    _initialized = true;
+
+    const isCrazyGames = (
+      typeof PlatformAdapter !== 'undefined' &&
+      typeof PlatformAdapter.isCrazyGames === 'function' &&
+      PlatformAdapter.isCrazyGames()
+    );
+
+    if (typeof LoadingScreen !== 'undefined') {
+      LoadingScreen.start(isCrazyGames ? 'crazygames' : 'web');
+    }
+
     if (typeof PlatformAdapter !== 'undefined') {
       if (typeof PlatformAdapter.loadingStart === 'function') {
         PlatformAdapter.loadingStart();
@@ -696,9 +1052,7 @@ const App = (() => {
     }
     // CrazyGames iframe safeguard: prevent arrow/space page scrolling without breaking inputs
     if (
-      typeof PlatformAdapter !== 'undefined' &&
-      typeof PlatformAdapter.isCrazyGames === 'function' &&
-      PlatformAdapter.isCrazyGames() &&
+      isCrazyGames &&
       typeof window !== 'undefined' &&
       typeof window.addEventListener === 'function'
     ) {
@@ -718,27 +1072,46 @@ const App = (() => {
     }
     console.log('[KAZHUDHAI CLUB] Integrated Stages 1–5 Active.');
 
-    if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.init === 'function') {
-      PlatformAdapter.init()
-        .then(() => {
-          _syncPlatformSettingsUI();
-          if (typeof OnlineClient !== 'undefined' && typeof OnlineClient.onPlatformSdkReady === 'function') {
-            OnlineClient.onPlatformSdkReady().catch(() => {});
-          }
-          if (typeof PlatformAdapter.wakeBackend === 'function' && PlatformAdapter.isExternalBackend()) {
-            PlatformAdapter.wakeBackend();
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (typeof PlatformAdapter.loadingStop === 'function') {
-            PlatformAdapter.loadingStop();
-          }
-        });
+    if (typeof LoadingScreen !== 'undefined') {
+      LoadingScreen.markMenuReady();
     }
 
-    // Check saved active session during startup for seamless Android APK / browser reload recovery
-    _checkActiveSessionOnStartup();
+    // Website & Android TWA: poll /api/health in background in parallel with init.
+    // CrazyGames: NEVER poll Render on initial startup so Play Offline is instant.
+    if (!isCrazyGames && typeof LoadingScreen !== 'undefined') {
+      LoadingScreen.startBackendHealthCheck({
+        onReady: () => {
+          _checkActiveSessionOnStartup();
+        },
+      });
+    }
+
+    const platformReadyPromise = (
+      typeof PlatformAdapter !== 'undefined' &&
+      typeof PlatformAdapter.init === 'function'
+    )
+      ? _waitWithTimeout(PlatformAdapter.init(), LoadingScreen.SDK_INIT_TIMEOUT_MS)
+      : Promise.resolve();
+
+    platformReadyPromise
+      .then(() => {
+        _syncPlatformSettingsUI();
+        if (typeof OnlineClient !== 'undefined' && typeof OnlineClient.onPlatformSdkReady === 'function') {
+          OnlineClient.onPlatformSdkReady().catch(() => {});
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.loadingStop === 'function') {
+          PlatformAdapter.loadingStop();
+        }
+        if (typeof LoadingScreen !== 'undefined') {
+          LoadingScreen.markFrontendReady();
+        }
+        if (isCrazyGames) {
+          _checkActiveSessionOnStartup();
+        }
+      });
   }
 
   function _checkActiveSessionOnStartup() {

@@ -3,7 +3,7 @@
  * Caches core frontend shell assets for offline loading and ensures deployed
  * frontend updates reach installed Android PWA / TWA users safely.
  */
-const CACHE_NAME = 'kazhudhai-club-v3';
+const CACHE_NAME = 'kazhudhai-club-v4';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -15,6 +15,7 @@ const ASSETS_TO_CACHE = [
   '/css/modals.css',
   '/css/responsive.css',
   '/js/main.js',
+  '/js/utils/platform.js',
   '/js/utils/sound.js',
   '/js/utils/storage.js',
   '/js/ui/animations.js',

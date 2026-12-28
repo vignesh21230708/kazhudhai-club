@@ -21,8 +21,69 @@
   <link rel="stylesheet" href="css/table.css" />
   <link rel="stylesheet" href="css/modals.css" />
   <link rel="stylesheet" href="css/responsive.css" />
+  <!-- Critical inline CSS so branded loader paints instantly before external assets -->
+  <style id="critical-loader-css">
+    .app-loading-screen{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(ellipse at 50% 45%,#1a5c2a 0%,#0f3518 48%,#061a0b 100%);background-color:#061a0b;color:#f0e8d0;opacity:1;visibility:visible;transition:opacity 0.4s ease,visibility 0.4s ease;}
+    .app-loading-screen.is-hidden{opacity:0;visibility:hidden;pointer-events:none;}
+    .app-loading-inner{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;max-width:340px;width:100%;gap:16px;}
+    .app-loading-logo{width:112px;height:112px;display:flex;align-items:center;justify-content:center;border-radius:26px;box-shadow:0 10px 36px rgba(0,0,0,0.55),0 0 28px rgba(201,168,76,0.22);}
+    .app-loading-logo svg{width:100%;height:100%;display:block;}
+    .app-loading-brand{margin:0;font-family:Georgia,'Times New Roman',serif;font-weight:700;letter-spacing:0.12em;line-height:1.15;color:#ffe680;text-shadow:0 2px 12px rgba(0,0,0,0.6);}
+    .app-loading-word{display:block;font-size:1.65rem;}
+    .app-loading-sub{display:block;margin-top:4px;font-size:0.85rem;letter-spacing:0.38em;color:#c9a84c;}
+    .app-loading-bar{position:relative;width:200px;height:4px;border-radius:999px;background:rgba(201,168,76,0.2);overflow:hidden;}
+    .app-loading-bar-fill{position:absolute;top:0;left:0;width:45%;height:100%;border-radius:999px;background:linear-gradient(90deg,transparent 0%,#c9a84c 35%,#ffe680 50%,#c9a84c 65%,transparent 100%);animation:loaderShimmer 1.35s ease-in-out infinite;}
+    .app-loading-screen.is-error .app-loading-bar{visibility:hidden;}
+    .app-loading-status{margin:0;min-height:1.4em;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:0.95rem;font-weight:600;color:#e6dec5;letter-spacing:0.02em;}
+    .app-loading-screen.is-error .app-loading-status{color:#ffcf99;}
+    .app-loading-retry{margin-top:4px;min-height:44px;min-width:140px;padding:10px 26px;border:1px solid #ffe680;border-radius:999px;background:linear-gradient(180deg,#d8b65a 0%,#a88228 100%);color:#061a0b;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:0.95rem;font-weight:700;letter-spacing:0.04em;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.4);}
+    .app-loading-retry.hidden{display:none;}
+    @keyframes loaderShimmer{0%{transform:translateX(-110%);}100%{transform:translateX(260%);}}
+    @media (max-height:480px){.app-loading-inner{gap:10px;}.app-loading-logo{width:76px;height:76px;border-radius:18px;}.app-loading-word{font-size:1.3rem;}}
+    @media (prefers-reduced-motion:reduce){.app-loading-screen{transition:none;}.app-loading-bar-fill{animation:none;width:100%;opacity:0.75;}}
+  </style>
 </head>
 <body>
+
+  <!-- ════════════════════════════════════════
+       BRANDED INITIAL LOADING SCREEN
+  ════════════════════════════════════════ -->
+  <div id="app-loading-screen" class="app-loading-screen" role="dialog" aria-modal="true" aria-label="Loading KAZHUDHAI CLUB" aria-hidden="false">
+    <div class="app-loading-inner">
+      <div class="app-loading-logo" aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+          <defs>
+            <radialGradient id="loader-bg" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#2a8040"/>
+              <stop offset="70%" stop-color="#0f3518"/>
+              <stop offset="100%" stop-color="#061a0b"/>
+            </radialGradient>
+            <linearGradient id="loader-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ffe680"/>
+              <stop offset="50%" stop-color="#ffd700"/>
+              <stop offset="100%" stop-color="#b8860b"/>
+            </linearGradient>
+          </defs>
+          <rect width="192" height="192" rx="40" fill="url(#loader-bg)"/>
+          <rect x="10" y="10" width="172" height="172" rx="32" fill="none" stroke="url(#loader-gold)" stroke-width="4" opacity="0.6"/>
+          <rect x="46" y="32" width="100" height="128" rx="12" fill="#fffef8" stroke="url(#loader-gold)" stroke-width="3" filter="drop-shadow(0 4px 12px rgba(0,0,0,0.5))"/>
+          <path d="M 96,62 C 90,78 66,94 66,110 C 66,122 76,132 88,132 C 94,132 95,128 96,126 C 97,128 98,132 104,132 C 116,132 126,122 126,110 C 126,94 102,78 96,62 Z" fill="#111"/>
+          <path d="M 93,124 L 88,142 L 104,142 L 99,124 Z" fill="#111"/>
+          <text x="56" y="58" font-family="serif" font-weight="900" font-size="20" fill="#111">A</text>
+          <text x="136" y="150" font-family="serif" font-weight="900" font-size="20" fill="#111" text-anchor="end">A</text>
+        </svg>
+      </div>
+      <h1 class="app-loading-brand">
+        <span class="app-loading-word">KAZHUDHAI</span>
+        <span class="app-loading-sub">CLUB</span>
+      </h1>
+      <div class="app-loading-bar" aria-hidden="true">
+        <div class="app-loading-bar-fill"></div>
+      </div>
+      <p id="app-loading-status" class="app-loading-status" role="status" aria-live="polite" aria-atomic="true">Preparing your table…</p>
+      <button id="app-loading-retry" class="app-loading-retry hidden" type="button">Retry</button>
+    </div>
+  </div>
 
   <!-- ════════════════════════════════════════
        SCREEN: MAIN MENU

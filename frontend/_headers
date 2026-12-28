@@ -1,0 +1,44 @@
+# KAZHUDHAI CLUB — Cloudflare Pages HTTP Headers
+# Applies ONLY to static website deployments (dist/web/).
+# Excluded from dist/crazygames/ by scripts/build_crazygames.py.
+#
+# Note on CSP:
+# A strict Content-Security-Policy is intentionally deferred until after live
+# browser verification on Cloudflare Pages because index.html currently uses
+# inline critical CSS/JS, Google Fonts, the Socket.IO CDN fallback, and
+# dynamic cross-origin WSS + WebRTC voice connections.
+#
+# Note on Caching:
+# Current CSS/JS/asset filenames are not hash-fingerprinted, so we use short
+# revalidatable caching instead of `immutable` to prevent stale deployments.
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: microphone=(self)
+
+/
+  Cache-Control: public, max-age=0, must-revalidate
+
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+/service-worker.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/manifest.json
+  Content-Type: application/manifest+json; charset=utf-8
+  Cache-Control: public, max-age=0, must-revalidate
+
+/.well-known/assetlinks.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+
+/css/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/js/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/assets/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
