@@ -3,7 +3,7 @@
  * Caches core frontend shell assets for offline loading and ensures deployed
  * frontend updates reach installed Android PWA / TWA users safely.
  */
-const CACHE_NAME = 'kazhudhai-club-v4';
+const CACHE_NAME = 'kazhudhai-club-v5';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -51,7 +51,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+        keys
+          .filter((key) => key.startsWith('kazhudhai-club-') && key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
       ))
       .then(() => self.clients.claim())
   );
@@ -88,7 +90,7 @@ function _networkFirst(event) {
   const isNavigate = request.mode === 'navigate';
   let cacheWrite = Promise.resolve();
 
-  const responsePromise = fetch(request)
+  const responsePromise = fetch(request, { cache: 'no-cache' })
     .then((networkResponse) => {
       if (!networkResponse || networkResponse.status >= 500) {
         return _cachedFallback(request, isNavigate, networkResponse);

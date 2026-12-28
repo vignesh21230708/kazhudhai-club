@@ -344,7 +344,7 @@ vm.runInContext(platformJs + '\\n' + offlineEngineJs + '\\n' + offlineJs + '\\n'
 
     def test_05_service_worker_caches_platform_js_and_excludes_dynamic_traffic(self):
         sw = SW_JS.read_text(encoding='utf-8')
-        self.assertIn("const CACHE_NAME = 'kazhudhai-club-v4'", sw)
+        self.assertIn("const CACHE_NAME = 'kazhudhai-club-v5'", sw)
         self.assertIn("'/js/utils/platform.js'", sw)
         self.assertIn("url.origin !== self.location.origin", sw)
         self.assertIn("url.pathname.startsWith('/api/')", sw)

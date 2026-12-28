@@ -30,7 +30,7 @@ class TestSocketIOResilience(unittest.TestCase):
             content = f.read()
 
         # Cache name versioning preserved
-        self.assertIn("const CACHE_NAME = 'kazhudhai-club-v4';", content)
+        self.assertIn("const CACHE_NAME = 'kazhudhai-club-v5';", content)
 
         # Precache includes local socket.io script
         self.assertIn("'/js/lib/socket.io.min.js'", content)
