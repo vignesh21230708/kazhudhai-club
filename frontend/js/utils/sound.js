@@ -10,9 +10,18 @@ const Sound = (() => {
   let ctx            = null;
   let sfxEnabled     = true;
   let musicEnabled   = false;
+  let platformMuted  = false;
   let bgmGain        = null;
   let bgmInterval    = null;
   let currentChordIdx = 0;
+
+  function _canPlaySfx() {
+    return sfxEnabled && !platformMuted;
+  }
+
+  function _canPlayMusic() {
+    return musicEnabled && !platformMuted;
+  }
 
   function getCtx() {
     if (!ctx) {
@@ -40,7 +49,7 @@ const Sound = (() => {
     detune = 0,
     destination = null,
   } = {}) {
-    if (!sfxEnabled) return;
+    if (!_canPlaySfx()) return;
     const c = getCtx();
     if (!c) return;
 
@@ -75,7 +84,7 @@ const Sound = (() => {
      * Crisp playing card flick on felt.
      */
     cardPlay() {
-      if (!sfxEnabled) return;
+      if (!_canPlaySfx()) return;
       const c = getCtx();
       if (!c) return;
 
@@ -88,7 +97,7 @@ const Sound = (() => {
      * Card dealt from deck.
      */
     cardDeal() {
-      if (!sfxEnabled) return;
+      if (!_canPlaySfx()) return;
       tone({ freq: 1100, type: 'triangle', duration: 0.06, volume: 0.18, attack: 0.003 });
     },
 
@@ -96,7 +105,7 @@ const Sound = (() => {
      * Multi-card deal flutter.
      */
     dealSequence(count = 5) {
-      if (!sfxEnabled) return;
+      if (!_canPlaySfx()) return;
       for (let i = 0; i < Math.min(count, 8); i++) {
         setTimeout(() => SFX.cardDeal(), i * 65);
       }
@@ -106,7 +115,7 @@ const Sound = (() => {
      * Dramatic attack alarm chord with brass rumble.
      */
     attack() {
-      if (!sfxEnabled) return;
+      if (!_canPlaySfx()) return;
       const c = getCtx();
       if (!c) return;
 
@@ -124,7 +133,7 @@ const Sound = (() => {
      * Section 8 Safe / Round Win celebration chime.
      */
     playerFinish() {
-      if (!sfxEnabled) return;
+      if (!_canPlaySfx()) return;
       const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
       notes.forEach((freq, idx) => {
         setTimeout(() => {
@@ -137,7 +146,7 @@ const Sound = (() => {
      * Full game winner / safe ranking fanfare.
      */
     win() {
-      if (!sfxEnabled) return;
+      if (!_canPlaySfx()) return;
       const chords = [
         [440, 554.37, 659.25],         // A major
         [493.88, 622.25, 739.99],     // B major
@@ -155,7 +164,7 @@ const Sound = (() => {
      * Procedural "HEE-HAW" comedic donkey sound for KAZHUDHAI declaration!
      */
     kazhudhai() {
-      if (!sfxEnabled) return;
+      if (!_canPlaySfx()) return;
       const c = getCtx();
       if (!c) return;
 
@@ -208,7 +217,7 @@ const Sound = (() => {
      * Card collection sweep sound.
      */
     collect() {
-      if (!sfxEnabled) return;
+      if (!_canPlaySfx()) return;
       tone({ freq: 380, type: 'triangle', duration: 0.25, volume: 0.22, attack: 0.02, decay: 0.1 });
     },
 
@@ -216,7 +225,7 @@ const Sound = (() => {
      * Button click / selector tick.
      */
     click() {
-      if (!sfxEnabled) return;
+      if (!_canPlaySfx()) return;
       tone({ freq: 880, type: 'sine', duration: 0.04, volume: 0.15, attack: 0.002 });
     },
 
@@ -224,7 +233,7 @@ const Sound = (() => {
      * Error buzz (illegal card or invalid move).
      */
     error() {
-      if (!sfxEnabled) return;
+      if (!_canPlaySfx()) return;
       tone({ freq: 180, type: 'sawtooth', duration: 0.2, volume: 0.25, attack: 0.01 });
       setTimeout(() => tone({ freq: 140, type: 'sawtooth', duration: 0.2, volume: 0.25, attack: 0.01 }), 80);
     },
@@ -233,7 +242,7 @@ const Sound = (() => {
      * Shuffle sound.
      */
     shuffle() {
-      if (!sfxEnabled) return;
+      if (!_canPlaySfx()) return;
       for (let i = 0; i < 6; i++) {
         setTimeout(() => tone({ freq: 500 + Math.random() * 400, type: 'triangle', duration: 0.05, volume: 0.15 }), i * 40);
       }
@@ -253,7 +262,7 @@ const Sound = (() => {
   ];
 
   function _playBgmChord(chordNotes) {
-    if (!musicEnabled) return;
+    if (!_canPlayMusic()) return;
     const c = getCtx();
     if (!c) return;
 
@@ -293,13 +302,13 @@ const Sound = (() => {
   }
 
   function startBGM() {
-    if (bgmInterval) return;
+    if (bgmInterval || !_canPlayMusic()) return;
     const c = getCtx();
     if (!c) return;
 
     _playBgmChord(BGM_CHORDS[currentChordIdx]);
     bgmInterval = setInterval(() => {
-      if (!musicEnabled) {
+      if (!_canPlayMusic()) {
         stopBGM();
         return;
       }
@@ -317,11 +326,28 @@ const Sound = (() => {
 
   function setMusicEnabled(val) {
     musicEnabled = val;
-    if (musicEnabled) {
+    if (_canPlayMusic()) {
       startBGM();
     } else {
       stopBGM();
     }
+  }
+
+  /**
+   * Temporary platform-level mute override (e.g. CrazyGames muteAudio setting or ads).
+   * Preserves the user's saved sfxEnabled and musicEnabled preferences so audio restores cleanly.
+   */
+  function setPlatformMuted(val) {
+    platformMuted = !!val;
+    if (platformMuted) {
+      stopBGM();
+    } else if (_canPlayMusic()) {
+      startBGM();
+    }
+  }
+
+  function isPlatformMuted() {
+    return platformMuted;
   }
 
   function setEnabled(val) {
@@ -346,6 +372,8 @@ const Sound = (() => {
     isEnabled,
     setMusicEnabled,
     isMusicEnabled,
+    setPlatformMuted,
+    isPlatformMuted,
     startBGM,
     stopBGM,
     unlock,

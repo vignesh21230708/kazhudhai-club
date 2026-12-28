@@ -31,6 +31,7 @@ const VoiceClient = (() => {
   let _isMicConnecting  = false;
   let _isMicDenied      = false;
   let _isDeafened       = false;
+  let _platformMuted    = false;
 
   // peerId -> { pc, sender, audioEl, analyser, analyserStream, stream, candidateQueue, makingOffer, handlingOffer, lastOfferTime, offerSentCount }
   const _peers = new Map();
@@ -613,7 +614,7 @@ const VoiceClient = (() => {
       // the remote track is still muted; re-attempt playback when RTP unmutes it.
       event.track.onunmute = () => {
         const current = _peers.get(peerId);
-        if (current && current.audioEl && current.audioEl.paused && !_isDeafened) {
+        if (current && current.audioEl && current.audioEl.paused && !_isDeafened && !_platformMuted) {
           _attemptAudioPlayback(current.audioEl, peerId);
         }
       };
@@ -673,7 +674,7 @@ const VoiceClient = (() => {
     }
 
     if (audio) {
-      audio.muted = _isDeafened;
+      audio.muted = _isDeafened || _platformMuted;
       if (audio.srcObject !== remoteStream) {
         audio.srcObject = remoteStream;
       }
@@ -1043,16 +1044,35 @@ const VoiceClient = (() => {
 
     _peers.forEach(peerData => {
       if (peerData.audioEl) {
-        peerData.audioEl.muted = _isDeafened;
+        peerData.audioEl.muted = _isDeafened || _platformMuted;
       }
     });
 
-    if (!_isDeafened) {
+    if (!_isDeafened && !_platformMuted) {
       unlockAudioPlayback();
     }
 
     if (typeof showToast === 'function') {
       showToast(_isDeafened ? '🔇 Audio Off' : '🔊 Audio On', 'info', 1800);
+    }
+  }
+
+  /**
+   * Temporary platform-level mute override (e.g. CrazyGames muteAudio setting or ads).
+   * Preserves user's _isDeafened and _isMicActive state so voice restores cleanly afterwards.
+   */
+  function setPlatformMuted(val) {
+    _platformMuted = !!val;
+    _peers.forEach(peerData => {
+      if (peerData.audioEl) {
+        peerData.audioEl.muted = _isDeafened || _platformMuted;
+      }
+    });
+    if (_localTrack) {
+      _localTrack.enabled = _isMicActive && !_platformMuted;
+    }
+    if (!_platformMuted && !_isDeafened) {
+      unlockAudioPlayback();
     }
   }
 
@@ -1128,6 +1148,8 @@ const VoiceClient = (() => {
     startVoice,
     toggleMic,
     toggleSpeaker,
+    setPlatformMuted,
+    isPlatformMuted: () => _platformMuted,
     isDeafened: () => _isDeafened,
     leaveVoice,
     unlockAudioPlayback,

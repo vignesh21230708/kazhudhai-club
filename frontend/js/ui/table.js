@@ -682,6 +682,9 @@ const TableUI = (() => {
   }
 
   function _isPlatformChatDisabled() {
+    if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.isChatDisabled === 'function') {
+      return PlatformAdapter.isChatDisabled();
+    }
     // UI-only preparation for future CrazyGames disableChat flag.
     // Server-side Config.CHAT_DISABLED / room.chat_disabled remains authoritative.
     return !!(

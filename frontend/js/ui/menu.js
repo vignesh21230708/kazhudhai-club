@@ -309,7 +309,11 @@ const MenuUI = (() => {
     if (!listEl) return;
     listEl.innerHTML = '<div class="empty-rooms-hint">Looking for open public rooms…</div>';
 
-    fetch('/api/rooms/public')
+    const url = (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.buildApiUrl === 'function')
+      ? PlatformAdapter.buildApiUrl('/api/rooms/public')
+      : '/api/rooms/public';
+
+    fetch(url)
       .then(res => res.json())
       .then(rooms => {
         if (!rooms || rooms.length === 0) {
@@ -603,8 +607,12 @@ const MenuUI = (() => {
 
   // ── Waiting Room / Lobby Modal ──
   let _seenLobbyMsgIds = new Set();
+  let _lastRoomChatDisabled = false;
 
   function _isPlatformChatDisabled() {
+    if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.isChatDisabled === 'function') {
+      return PlatformAdapter.isChatDisabled();
+    }
     // UI-only preparation for future CrazyGames disableChat flag.
     // Server-side Config.CHAT_DISABLED / room.chat_disabled remains authoritative.
     return !!(
@@ -612,6 +620,16 @@ const MenuUI = (() => {
       window.KAZHUDHAI_PLATFORM_CONFIG &&
       window.KAZHUDHAI_PLATFORM_CONFIG.disableChat === true
     );
+  }
+
+  function syncPlatformChatUI(roomChatDisabled) {
+    if (typeof roomChatDisabled === 'boolean') {
+      _lastRoomChatDisabled = roomChatDisabled;
+    }
+    const lobbyChatBox = document.getElementById('lobby-chat-box');
+    if (lobbyChatBox) {
+      lobbyChatBox.classList.toggle('hidden', _isPlatformChatDisabled() || _lastRoomChatDisabled);
+    }
   }
 
   function _bindWaitingRoom() {
@@ -710,10 +728,7 @@ const MenuUI = (() => {
     if (codeEl) codeEl.textContent = roomSummary.code;
 
     // Platform chat-disable UI prep (no-op on existing website & Android TWA)
-    const lobbyChatBox = document.getElementById('lobby-chat-box');
-    if (lobbyChatBox) {
-      lobbyChatBox.classList.toggle('hidden', _isPlatformChatDisabled() || !!roomSummary.chat_disabled);
-    }
+    syncPlatformChatUI(!!roomSummary.chat_disabled);
 
     // Badge
     const badgeEl = document.getElementById('waiting-room-badge');
@@ -937,6 +952,7 @@ const MenuUI = (() => {
     hideWaitingRoom,
     addLobbyChatMessage,
     clearLobbyChat,
+    syncPlatformChatUI,
     openCreatePrivateRoomWorkflow,
   };
 })();

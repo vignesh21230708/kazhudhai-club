@@ -104,6 +104,9 @@ const App = (() => {
    * - Preserves full chat history in the chat panel.
    */
   function _isPlatformChatDisabled() {
+    if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.isChatDisabled === 'function') {
+      return PlatformAdapter.isChatDisabled();
+    }
     // UI-only preparation for future CrazyGames disableChat flag.
     // Server-side Config.CHAT_DISABLED / room.chat_disabled remains authoritative.
     return !!(
@@ -111,6 +114,27 @@ const App = (() => {
       window.KAZHUDHAI_PLATFORM_CONFIG &&
       window.KAZHUDHAI_PLATFORM_CONFIG.disableChat === true
     );
+  }
+
+  function _syncPlatformSettingsUI(settings) {
+    const disabled = settings ? !!settings.disableChat : _isPlatformChatDisabled();
+    if (disabled) {
+      closeInMatchChat();
+      _hideRecentChatNotification();
+    }
+    if (typeof MenuUI !== 'undefined' && typeof MenuUI.syncPlatformChatUI === 'function') {
+      MenuUI.syncPlatformChatUI();
+    }
+    const btnIngameChat = document.getElementById('btn-ingame-chat');
+    if (btnIngameChat && disabled) {
+      btnIngameChat.classList.add('hidden');
+    } else if (btnIngameChat && !_isOffline && Screens.current() === 'screen-game') {
+      btnIngameChat.classList.remove('hidden');
+    }
+    const postChatBox = document.getElementById('post-match-chat-box');
+    if (postChatBox && !_isOffline && Screens.current() === 'screen-results') {
+      postChatBox.classList.toggle('hidden', disabled);
+    }
   }
 
   function _showRecentChatNotification(msg) {
@@ -651,6 +675,15 @@ const App = (() => {
   }
 
   function init() {
+    if (typeof PlatformAdapter !== 'undefined') {
+      if (typeof PlatformAdapter.loadingStart === 'function') {
+        PlatformAdapter.loadingStart();
+      }
+      if (typeof PlatformAdapter.onSettingsChange === 'function') {
+        PlatformAdapter.onSettingsChange(_syncPlatformSettingsUI);
+      }
+    }
+
     Screens.go('screen-menu');
     MenuUI.init();
     _bindStageChatAndPostMatchControls();
@@ -659,6 +692,22 @@ const App = (() => {
       _backNavBound = true;
     }
     console.log('[KAZHUDHAI CLUB] Integrated Stages 1–5 Active.');
+
+    if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.init === 'function') {
+      PlatformAdapter.init()
+        .then(() => {
+          _syncPlatformSettingsUI();
+          if (typeof PlatformAdapter.wakeBackend === 'function' && PlatformAdapter.isExternalBackend()) {
+            PlatformAdapter.wakeBackend();
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (typeof PlatformAdapter.loadingStop === 'function') {
+            PlatformAdapter.loadingStop();
+          }
+        });
+    }
 
     // Check saved active session during startup for seamless Android APK / browser reload recovery
     _checkActiveSessionOnStartup();
@@ -783,6 +832,9 @@ const App = (() => {
 
       Screens.go('screen-game');
       activateGameBackGuard();
+      if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.gameplayStart === 'function') {
+        PlatformAdapter.gameplayStart();
+      }
 
       TableUI.init({
         roomCode:   'OFFLINE',
@@ -1105,6 +1157,9 @@ const App = (() => {
 
     Screens.go('screen-results');
     _releaseGameBackGuard();
+    if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.gameplayStop === 'function') {
+      PlatformAdapter.gameplayStop();
+    }
 
     const kazhudhaiName = document.getElementById('kazhudhai-name');
     const rankings      = document.getElementById('results-rankings');
@@ -1301,6 +1356,9 @@ const App = (() => {
     _releaseGameBackGuard();
 
     Screens.go('screen-menu');
+    if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.gameplayStop === 'function') {
+      PlatformAdapter.gameplayStop();
+    }
     if (typeof MenuUI !== 'undefined' && MenuUI.openCreatePrivateRoomWorkflow) {
       MenuUI.openCreatePrivateRoomWorkflow();
     }
@@ -1439,6 +1497,9 @@ const App = (() => {
     _renderState(state);
     if (state.status === 'playing' && Screens.current() === 'screen-game') {
       activateGameBackGuard();
+      if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.gameplayStart === 'function') {
+        PlatformAdapter.gameplayStart();
+      }
     }
     if (OnlineClient.getPlayerId()) {
       TableUI.updatePlayerStatus(OnlineClient.getPlayerId(), 'connected');
@@ -1614,6 +1675,9 @@ const App = (() => {
     GameClient.reset();
     Screens.go('screen-menu');
     _releaseGameBackGuard();
+    if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.gameplayStop === 'function') {
+      PlatformAdapter.gameplayStop();
+    }
   }
 
   function restartGame() {

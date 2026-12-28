@@ -132,19 +132,29 @@ const OnlineClient = (() => {
   function _setupSocketInstance() {
     if (_socket) return _socket;
 
-    _updateConnectionStatusUI('reconnecting', 'Connecting to server…');
+    const isExternal = (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.isExternalBackend === 'function')
+      ? PlatformAdapter.isExternalBackend()
+      : false;
 
-    const serverUrl = (typeof window !== 'undefined' && (window.location.protocol === 'file:' || !window.location.host))
-      ? 'http://localhost:5000'
-      : undefined;
+    _updateConnectionStatusUI(
+      'reconnecting',
+      isExternal ? 'Connecting to server… (may take ~30s if waking up)' : 'Connecting to server…'
+    );
 
-    // Support production WebSockets with automatic HTTP long-polling fallback
+    const serverUrl = (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.getSocketServerUrl === 'function')
+      ? PlatformAdapter.getSocketServerUrl()
+      : ((typeof window !== 'undefined' && (window.location.protocol === 'file:' || !window.location.host))
+          ? 'http://localhost:5000'
+          : undefined);
+
+    // Support production WebSockets (WSS over HTTPS) with automatic HTTP long-polling fallback
     _socket = io(serverUrl, {
       reconnection: true,
-      reconnectionAttempts: 10,
+      reconnectionAttempts: isExternal ? 15 : 10,
       reconnectionDelay: 1000,
+      reconnectionDelayMax: isExternal ? 5000 : 3000,
       transports: ['websocket', 'polling'],
-      timeout: 10000,
+      timeout: isExternal ? 25000 : 10000,
     });
 
     _socket.on('connect', () => {
@@ -443,7 +453,14 @@ const OnlineClient = (() => {
   /**
    * Ensure socket is connected before emitting, waiting with a timeout if connecting.
    */
-  async function _ensureConnected(timeoutMs = 7000) {
+  async function _ensureConnected(timeoutMs = null) {
+    const isExternal = (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.isExternalBackend === 'function')
+      ? PlatformAdapter.isExternalBackend()
+      : false;
+    const effectiveTimeout = (typeof timeoutMs === 'number' && timeoutMs > 0)
+      ? timeoutMs
+      : (isExternal ? 35000 : 7000);
+
     let socket = _socket;
     if (!socket) {
       socket = await _ensureSocketAsync(3000);
@@ -457,6 +474,7 @@ const OnlineClient = (() => {
 
     return new Promise((resolve, reject) => {
       let timer = null;
+      let wakeHintTimer = null;
 
       const onConnect = () => {
         cleanup();
@@ -464,24 +482,40 @@ const OnlineClient = (() => {
       };
 
       const onError = (err) => {
+        // On external Render backends, allow automatic reconnection during cold starts
+        if (isExternal) {
+          _updateConnectionStatusUI('reconnecting', 'Waking up game server… retrying connection');
+          return;
+        }
         cleanup();
         reject(err || new Error('Connection failed'));
       };
 
       const onTimeout = () => {
         cleanup();
-        reject(new Error('Connection timed out. Check hotspot / Wi-Fi connection.'));
+        reject(new Error(
+          isExternal
+            ? 'Game server is taking longer than expected to wake up. Please try again in a moment.'
+            : 'Connection timed out. Check hotspot / Wi-Fi connection.'
+        ));
       };
 
       function cleanup() {
         if (timer) clearTimeout(timer);
+        if (wakeHintTimer) clearTimeout(wakeHintTimer);
         socket.off('connect', onConnect);
         socket.off('connect_error', onError);
       }
 
-      timer = setTimeout(onTimeout, timeoutMs);
+      if (isExternal) {
+        wakeHintTimer = setTimeout(() => {
+          _updateConnectionStatusUI('reconnecting', 'Waking up game server… please wait');
+        }, 4000);
+      }
+
+      timer = setTimeout(onTimeout, effectiveTimeout);
       socket.once('connect', onConnect);
-      socket.once('connect_error', onError);
+      socket.on('connect_error', onError);
     });
   }
 
