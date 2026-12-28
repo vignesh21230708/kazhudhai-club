@@ -153,13 +153,18 @@ const TableUI = (() => {
     _isPlayInFlight = false;
     closeInGameMenu();
     hideExitConfirm();
-    _stopTurnTimer();
+    const isReconnect = !!(gameConfig && gameConfig.isReconnect);
+    if (!isReconnect) {
+      _stopTurnTimer();
+    }
 
     DOM.hudRoomCode.textContent  = (gameConfig && gameConfig.roomCode)  || 'OFFLINE';
     DOM.hudDeckCount.textContent = (gameConfig && gameConfig.deckCount) || '?';
-    DOM.selfName.textContent     = (gameConfig && gameConfig.playerName) || 'You';
+    if (!isReconnect || !DOM.selfName.textContent || !DOM.selfName.textContent.includes('(You)')) {
+      DOM.selfName.textContent = (gameConfig && gameConfig.playerName) || 'You';
+    }
 
-    if (!gameConfig || !gameConfig.isReconnect) {
+    if (!isReconnect) {
       resetForNewMatch();
     }
 

@@ -113,6 +113,7 @@
   .played-cards-zone { min-width: 260px; min-height: 110px; }
 
   .game-table {
+    width: 100%;
     max-width: 1400px;
     margin: 0 auto;
   }
@@ -121,8 +122,8 @@
 /* ── Landscape mobile (short height) ── */
 @media (max-height: 500px) and (orientation: landscape) {
   :root {
-    --hand-height: 102px;
-    --action-height: 40px;
+    --hand-height: 78px;
+    --action-height: 32px;
     --hud-height: 38px;
   }
 
@@ -133,44 +134,44 @@
     overflow: hidden;
   }
 
-  .playing-card { width: 48px; height: 70px; }
-  .card-rank { font-size: 0.7rem; }
-  .card-center-suit { font-size: 1.35rem; }
+  .playing-card { width: 46px; height: 64px; }
+  .card-rank { font-size: 0.68rem; }
+  .card-center-suit { font-size: 1.3rem; }
 
-  .self-info-row { padding: 2px 10px 0; min-height: 24px; }
-  .self-avatar { width: 22px; height: 22px; font-size: 0.75rem; }
-  .self-name { font-size: 0.68rem; }
-  .self-card-count { font-size: 0.65rem; }
+  .self-info-row { padding: 2px 10px 0; min-height: 22px; }
+  .self-avatar { width: 20px; height: 20px; font-size: 0.7rem; }
+  .self-name { font-size: 0.66rem; }
+  .self-card-count { font-size: 0.62rem; }
 
   .hand-container {
-    height: 98px;
-    min-height: 98px;
-    padding: 16px 8px 2px;
+    height: 78px;
+    min-height: 78px;
+    padding: 10px 8px 2px;
     overflow-x: auto;
     overflow-y: hidden;
   }
 
   .hand-row .playing-card {
-    width: 48px;
-    height: 70px;
+    width: 46px;
+    height: 64px;
     margin-left: var(--hand-overlap, -18px);
   }
 
   .hand-row .hand-card.selected {
-    transform: translateY(-12px);
+    transform: translateY(-8px);
     margin-left: var(--hand-overlap, -18px);
     margin-right: 0;
   }
 
   .action-bar {
-    min-height: 38px;
-    padding: 2px 8px 3px;
+    min-height: 32px;
+    padding: 2px 8px;
   }
 
   .play-btn {
-    min-height: 34px;
-    padding: 4px 10px;
-    font-size: 0.75rem;
+    min-height: 28px;
+    padding: 3px 10px;
+    font-size: 0.72rem;
   }
 
   .logo-emblem { width: 60px; height: 60px; }
@@ -178,13 +179,38 @@
 
   /* Table & Opponents in Landscape Mobile */
   .table-inner {
-    padding: 4px 6px;
-    gap: 3px;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    padding: 3px 6px;
+    gap: 2px;
+  }
+
+  .opponents-top {
+    padding-top: 1px;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .opponents-top .opponent-slot {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    max-width: none;
+    gap: 4px;
+  }
+
+  .opponents-top .opponent-name {
+    max-width: 90px;
+  }
+
+  .opponents-top .opponent-hand-fan,
+  .opponents-left .opponent-hand-fan,
+  .opponents-right .opponent-hand-fan {
+    display: none;
   }
 
   .opponent-slot {
     min-width: 0;
-    max-width: 58px;
+    max-width: 68px;
     gap: 1px;
   }
 
@@ -196,7 +222,7 @@
 
   .opponent-name {
     font-size: 0.58rem;
-    max-width: 54px;
+    max-width: 64px;
   }
 
   .opponent-card-count {
@@ -221,8 +247,83 @@
   }
 
   .opponent-slot.side {
-    max-width: 52px;
+    max-width: 68px;
     gap: 1px;
+  }
+
+  /* Compact side-by-side centre area + non-overlapping bottom turn pill */
+  .centre-area {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding-bottom: 0;
+    min-height: 0;
+  }
+
+  .played-cards-zone {
+    min-width: 140px;
+    min-height: 58px;
+    padding: 3px 8px;
+    gap: 2px;
+  }
+
+  .zone-label {
+    font-size: 0.52rem;
+    line-height: 1.1;
+  }
+
+  .played-cards-row {
+    min-height: 52px;
+    gap: 5px;
+    justify-content: center;
+  }
+
+  .played-cards-row .playing-card {
+    width: 38px;
+    height: 52px;
+  }
+
+  .played-cards-row .card-rank {
+    font-size: 0.62rem;
+  }
+
+  .played-cards-row .card-center-suit {
+    font-size: 1.05rem;
+  }
+
+  .collected-zone {
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .pile-stack {
+    width: 28px;
+    height: 40px;
+  }
+
+  .pile-count-badge {
+    width: 18px;
+    height: 18px;
+    font-size: 0.58rem;
+    top: -5px;
+    right: -5px;
+  }
+
+  .turn-indicator {
+    position: relative;
+    bottom: auto;
+    left: auto;
+    transform: none;
+    grid-area: btm;
+    justify-self: center;
+    align-self: center;
+    font-size: 0.65rem;
+    padding: 2px 10px;
+    margin: 0;
+    z-index: 25;
   }
 
   /* 8, 9 & 10 Players in Landscape Mobile */
@@ -320,7 +421,7 @@
     align-items: center;
     justify-content: center;
     gap: 10px;
-    padding-bottom: 24px;
+    padding-bottom: 0;
   }
 
   .table-inner.players-8 .played-cards-zone,
@@ -374,7 +475,8 @@
   .table-inner.players-8 .turn-indicator,
   .table-inner.players-9 .turn-indicator,
   .table-inner.players-10 .turn-indicator {
-    bottom: 2px;
+    position: relative;
+    bottom: auto;
     font-size: 0.64rem;
     padding: 1px 10px;
   }
@@ -664,7 +766,7 @@
 
   .opponents-left,
   .opponents-right {
-    padding: 0 2px;
+    padding: 0 6px;
     gap: 3px;
     justify-content: space-evenly;
     height: 100%;
@@ -676,7 +778,14 @@
     flex-direction: column;
     gap: 2px;
     min-width: 0;
-    max-width: 46px;
+    max-width: 56px;
+  }
+
+  .opponent-slot.side .opponent-name {
+    max-width: 56px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* 6-Player Balanced Mobile Portrait Layout (1 Left, 3 Top, 1 Right) */

@@ -12,6 +12,7 @@ const OnlineClient = (() => {
   let _isHost          = false;
   let _reconnectToken  = null;
   let _isReconnecting  = false;
+  let _pendingReconnectState = null;
   let _initPromise     = null;
   let _isSpectator      = false;
   let _spectatorId      = null;
@@ -366,6 +367,9 @@ const OnlineClient = (() => {
     // Authoritative personalized game state (players only)
     _socket.on('game_state', (state) => {
       if (_isSpectator) return;
+      if (_isReconnecting && state) {
+        _pendingReconnectState = state;
+      }
       if (App && App.renderOnlineState) {
         App.renderOnlineState(state);
       }
@@ -1091,6 +1095,7 @@ const OnlineClient = (() => {
     if (!socket || !token) return;
 
     _isReconnecting = true;
+    _pendingReconnectState = null;
 
     const payload = { reconnectToken: token };
     if (targetRoomCode) {
@@ -1102,6 +1107,8 @@ const OnlineClient = (() => {
 
     socket.emit('reconnect_session', payload, (res) => {
       _isReconnecting = false;
+      const bufferedState = _pendingReconnectState;
+      _pendingReconnectState = null;
       // Never allow an old player reconnect response to hijack an active spectator session
       if (_isSpectator || _spectatingIntent) {
         return;
@@ -1149,6 +1156,12 @@ const OnlineClient = (() => {
           }
           if (typeof TableUI.setOnlineControlsVisible === 'function') {
             TableUI.setOnlineControlsVisible(true, false);
+          }
+          const restoredState = res.game_state
+            || bufferedState
+            || (typeof GameClient !== 'undefined' && GameClient.getState ? GameClient.getState() : null);
+          if (restoredState && typeof App !== 'undefined' && App.renderOnlineState) {
+            App.renderOnlineState(restoredState);
           }
           if (typeof VoiceClient !== 'undefined' && VoiceClient.startVoice) {
             VoiceClient.startVoice(_socket, _roomCode, _playerId, _playerName);
