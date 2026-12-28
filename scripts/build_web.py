@@ -170,6 +170,7 @@ def validate_web_bundle(bundle_dir: Path, backend_url: str) -> list[str]:
 
     required_files = (
         'index.html',
+        'privacy.html',
         '_headers',
         'manifest.json',
         'service-worker.js',

@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — KAZHUDHAI CLUB</title>
+  <meta name="description" content="Privacy Policy for KAZHUDHAI CLUB, an online and offline multiplayer card game." />
+  <meta name="theme-color" content="#1a5c2a" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/images/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="assets/images/icon-192.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/images/apple-touch-icon.png" />
+  <style>
+    :root {
+      --bg-deep: #061a0b;
+      --bg-mid: #0f3518;
+      --surface: rgba(12, 42, 20, 0.92);
+      --surface-alt: rgba(7, 26, 12, 0.72);
+      --border: rgba(201, 168, 76, 0.34);
+      --gold: #ffe680;
+      --gold-muted: #c9a84c;
+      --text: #f0e8d0;
+      --text-muted: #c7d1c4;
+      --warn-bg: rgba(255, 193, 7, 0.14);
+      --warn-border: rgba(255, 214, 102, 0.65);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.65;
+      color: var(--text);
+      background: radial-gradient(ellipse at 50% 0%, #1a5c2a 0%, var(--bg-mid) 45%, var(--bg-deep) 100%);
+      background-color: var(--bg-deep);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page-wrap {
+      width: 100%;
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+    }
+
+    .site-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 18px;
+      margin-bottom: 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--gold);
+    }
+
+    .brand img {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      display: block;
+      flex-shrink: 0;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+
+    .brand-title {
+      font-weight: 800;
+      font-size: 1.05rem;
+      letter-spacing: 0.08em;
+      color: var(--gold);
+    }
+
+    .brand-sub {
+      font-size: 0.78rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--gold-muted);
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid var(--gold-muted);
+      background: rgba(201, 168, 76, 0.14);
+      color: var(--gold);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.92rem;
+      white-space: nowrap;
+    }
+
+    .back-link:hover,
+    .back-link:focus-visible {
+      background: rgba(201, 168, 76, 0.26);
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+    }
+
+    .policy-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 26px 22px;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.38);
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.65rem, 3.6vw, 2.25rem);
+      line-height: 1.2;
+      color: var(--gold);
+      letter-spacing: 0.02em;
+    }
+
+    .meta {
+      margin: 0 0 20px;
+      font-size: 0.94rem;
+      color: var(--text-muted);
+    }
+
+    .meta strong {
+      color: var(--text);
+    }
+
+    .summary-box,
+    .notice-box,
+    .contact-placeholder {
+      padding: 14px 16px;
+      margin: 16px 0;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+
+    .notice-box,
+    .contact-placeholder {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+    }
+
+    .contact-placeholder strong {
+      color: var(--gold);
+      word-break: break-word;
+    }
+
+    nav.toc {
+      margin: 20px 0 24px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid rgba(201, 168, 76, 0.25);
+    }
+
+    .toc-title {
+      margin: 0 0 8px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--gold-muted);
+    }
+
+    nav.toc ol {
+      margin: 0;
+      padding-left: 20px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 4px 18px;
+    }
+
+    nav.toc a {
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.92rem;
+    }
+
+    nav.toc a:hover,
+    nav.toc a:focus-visible {
+      color: var(--gold);
+      text-decoration: underline;
+    }
+
+    section {
+      padding-top: 18px;
+      margin-top: 18px;
+      border-top: 1px solid rgba(201, 168, 76, 0.2);
+    }
+
+    section:first-of-type {
+      margin-top: 8px;
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      font-size: 1.24rem;
+      line-height: 1.3;
+      color: var(--gold);
+    }
+
+    h3 {
+      margin: 14px 0 6px;
+      font-size: 1.02rem;
+      color: var(--text);
+    }
+
+    p {
+      margin: 0 0 12px;
+      font-size: 0.98rem;
+      color: var(--text);
+    }
+
+    ul {
+      margin: 6px 0 14px;
+      padding-left: 22px;
+    }
+
+    li {
+      margin-bottom: 6px;
+      font-size: 0.96rem;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88em;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.35);
+      color: var(--gold);
+      word-break: break-word;
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin: 10px 0 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(201, 168, 76, 0.28);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 480px;
+      font-size: 0.92rem;
+    }
+
+    th,
+    td {
+      text-align: left;
+      vertical-align: top;
+      padding: 10px 12px;
+      border-bottom: 1px solid rgba(201, 168, 76, 0.16);
+    }
+
+    th {
+      background: rgba(0, 0, 0, 0.3);
+      color: var(--gold);
+      font-weight: 700;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .site-footer {
+      margin-top: 22px;
+      padding: 12px 6px 0;
+      text-align: center;
+      font-size: 0.86rem;
+      color: var(--text-muted);
+    }
+
+    .site-footer a {
+      color: var(--gold);
+      text-decoration: none;
+    }
+
+    .site-footer a:hover,
+    .site-footer a:focus-visible {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 540px) {
+      .page-wrap {
+        padding: 12px 10px 36px;
+      }
+
+      .site-header {
+        padding: 12px 14px;
+      }
+
+      .policy-card {
+        padding: 20px 16px;
+      }
+
+      h2 {
+        font-size: 1.14rem;
+      }
+
+      p,
+      li {
+        font-size: 0.95rem;
+      }
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+        color: #111111;
+      }
+
+      .site-header,
+      .policy-card,
+      .summary-box,
+      .notice-box,
+      .contact-placeholder,
+      nav.toc {
+        background: #ffffff;
+        color: #111111;
+        border-color: #cccccc;
+        box-shadow: none;
+      }
+
+      h1,
+      h2,
+      th,
+      .brand-title,
+      .contact-placeholder strong,
+      code {
+        color: #111111;
+        background: transparent;
+      }
+
+      .back-link {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-wrap">
+    <header class="site-header">
+      <a class="brand" href="index.html" aria-label="Return to KAZHUDHAI CLUB">
+        <img src="assets/images/icon-192.png" alt="KAZHUDHAI CLUB icon" width="40" height="40" />
+        <span class="brand-text">
+          <span class="brand-title">KAZHUDHAI CLUB</span>
+          <span class="brand-sub">Privacy Policy</span>
+        </span>
+      </a>
+      <a class="back-link" href="index.html">Back to Game</a>
+    </header>
+
+    <main class="policy-card">
+      <h1>Privacy Policy</h1>
+      <p class="meta">
+        <strong>Service:</strong> KAZHUDHAI CLUB (Website &amp; Android app package <code>club.kazhudhai.game</code>)<br />
+        <strong>Effective Date:</strong> 29 December 2026
+      </p>
+
+      <div class="summary-box">
+        <p style="margin-bottom:0;">
+          KAZHUDHAI CLUB is a multiplayer and offline card game that does not require user accounts, passwords, or email registration on the website or Android app. This Privacy Policy describes how the application itself processes information based on its actual implementation, and distinguishes that from standard technical processing performed by hosting and infrastructure providers.
+        </p>
+      </div>
+
+      <nav class="toc" aria-label="Privacy Policy contents">
+        <p class="toc-title">Contents</p>
+        <ol>
+          <li><a href="#overview">Overview &amp; No-Account Design</a></li>
+          <li><a href="#information-processed">Information Processed</a></li>
+          <li><a href="#voice-chat">Microphone &amp; WebRTC Voice Chat</a></li>
+          <li><a href="#local-storage">Browser Storage &amp; Caching</a></li>
+          <li><a href="#infrastructure">Hosting &amp; Third-Party Services</a></li>
+          <li><a href="#analytics-ads">Analytics &amp; Advertising</a></li>
+          <li><a href="#logs-ip">IP Addresses &amp; Diagnostic Logs</a></li>
+          <li><a href="#retention-deletion">Data Retention &amp; Deletion</a></li>
+          <li><a href="#children">Children's Privacy</a></li>
+          <li><a href="#security">Security Practices &amp; Limitations</a></li>
+          <li><a href="#changes">Changes to This Policy</a></li>
+          <li><a href="#contact">Contact Information</a></li>
+        </ol>
+      </nav>
+
+      <section id="overview">
+        <h2>1. Overview &amp; No-Account Design</h2>
+        <p>
+          On the standalone website (<code>https://kazhudhai-club.pages.dev</code>) and the Android Trusted Web Activity app (<code>club.kazhudhai.game</code>), KAZHUDHAI CLUB does not provide account registration, login forms, or persistent user profiles. You join games as a guest using a display name you choose.
+        </p>
+        <p>
+          Because the game communicates over the internet for online multiplayer (and for backend-assisted offline AI games on the website and Android app), certain information is still processed temporarily in memory and by underlying hosting services as described below.
+        </p>
+      </section>
+
+      <section id="information-processed">
+        <h2>2. Information Processed by the Application</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>How It Is Used</th>
+                <th>Where It Lives</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Display names (player &amp; spectator)</td>
+                <td>Shown to other participants in the room and validated by automated moderation rules before use.</td>
+                <td>Temporarily in server memory for the room; last player name is saved in your browser's <code>localStorage</code>.</td>
+              </tr>
+              <tr>
+                <td>Room &amp; gameplay data</td>
+                <td>Room codes, room names (for public lobbies), player order, ready status, card plays, turn timers, and rankings.</td>
+                <td>Temporarily in server memory only; not written to a persistent database.</td>
+              </tr>
+              <tr>
+                <td>Text chat messages</td>
+                <td>Pre-match lobby, in-match, and post-match text chat shared with players and spectators in the same room. Messages are HTML-escaped and moderated automatically.</td>
+                <td>Held temporarily in server memory (up to 100 messages per stage per room). Not saved to a database.</td>
+              </tr>
+              <tr>
+                <td>Reconnection &amp; session identifiers</td>
+                <td>Randomly generated reconnect tokens and tab/socket IDs used to restore your player or spectator seat after a refresh or temporary disconnect.</td>
+                <td>Temporarily in server memory and mirrored in your browser's <code>sessionStorage</code> / <code>localStorage</code> while a session is active.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          <strong>Important:</strong> Please do not enter sensitive personal information (such as your full legal name, phone number, home address, or financial details) into player names, room names, or chat messages, because other participants in the room can see them.
+        </p>
+        <p>
+          If you access a separate CrazyGames-hosted build of the game, the backend also supports optional verification of a CrazyGames platform user token when provided by the CrazyGames SDK. That verified identity is held in memory only for the active session and is not used on the standalone website or Android app.
+        </p>
+      </section>
+
+      <section id="voice-chat">
+        <h2>3. Microphone Permission &amp; WebRTC Voice Chat</h2>
+        <p>
+          Online matches include an optional, match-only voice chat feature. Voice chat is unavailable in lobbies and spectator mode.
+        </p>
+        <ul>
+          <li><strong>Permission-based access:</strong> You join active matches in listen-only mode by default. The app requests microphone permission (audio only, no video) via the browser's <code>getUserMedia</code> API only after you tap the microphone button. On Android, the app manifest does not declare a static <code>RECORD_AUDIO</code> permission; Chrome manages the runtime microphone prompt for the Trusted Web Activity.</li>
+          <li><strong>Not recorded or stored:</strong> KAZHUDHAI CLUB does not include audio recording functionality (such as <code>MediaRecorder</code>) and does not save, record, or transcribe voice audio on its servers or in any database.</li>
+          <li><strong>Peer-to-peer WebRTC transmission:</strong> Live audio is transmitted between participating players using WebRTC (<code>RTCPeerConnection</code>), while session setup signals (SDP offers/answers and ICE candidates) pass through the game's Socket.IO backend.</li>
+          <li><strong>Network visibility &amp; STUN/TURN servers:</strong> To establish direct WebRTC connections across networks, the app uses public Google STUN servers (<code>stun:stun.l.google.com:19302</code> and <code>stun:stun1.l.google.com:19302</code>). Establishing a direct peer-to-peer audio connection can expose network/IP address metadata to other participants in the same voice call. If a TURN relay server is configured by the operator on the backend, encrypted WebRTC audio traffic may be relayed through that TURN server when a direct connection cannot be formed.</li>
+          <li><strong>Leaving or muting:</strong> You can mute your microphone or deafen incoming audio at any time during a match. When a match ends or you leave the room, the voice connection is closed and local microphone tracks are stopped.</li>
+        </ul>
+      </section>
+
+      <section id="local-storage">
+        <h2>4. Local Browser Storage, Cookies &amp; Service Worker Cache</h2>
+        <p>
+          The application source code does <strong>not</strong> set or read browser cookies (<code>document.cookie</code> is not used) and API/Socket.IO requests run without credentialed cookies. (Underlying hosting/CDN infrastructure may still apply technical headers or network protections under its own policies.)
+        </p>
+        <p>Instead, the app uses standard client-side browser storage on your device:</p>
+        <ul>
+          <li><strong><code>localStorage</code> (prefix <code>kazhudhai_</code>):</strong> Stores your audio/animation/theme preferences, last used player name, last player count, deck count, and AI difficulty, an active multiplayer session record for crash/app-restart recovery (room code, player ID, player name, reconnect token, host flag, tab ID, and timestamp), and short-lived multi-tab heartbeat timestamps (pruned after 5 minutes).</li>
+          <li><strong><code>sessionStorage</code>:</strong> Stores a per-tab identifier (<code>kazhudhai_tab_id</code>) and the current tab's active room session (<code>kazhudhai_tab_session</code>) so multiple browser tabs do not overwrite each other's seat.</li>
+          <li><strong>Service Worker Cache (<code>kazhudhai-club-v5</code>):</strong> Caches static app files (HTML, CSS, JavaScript, manifest, and icons) locally on your device for faster loading and offline shell support. Dynamic API requests (<code>/api/</code>), real-time traffic (<code>/socket.io/</code>), and <code>/.well-known/</code> are excluded from caching.</li>
+        </ul>
+      </section>
+
+      <section id="infrastructure">
+        <h2>5. Hosting &amp; Third-Party Services</h2>
+        <p>
+          When you load or play KAZHUDHAI CLUB, your device connects to the following hosting and technical service providers, each of which processes network requests under its own privacy policy and terms:
+        </p>
+        <ul>
+          <li><strong>Cloudflare Pages:</strong> Serves the static website frontend assets over HTTPS and provides CDN delivery and security headers.</li>
+          <li><strong>Render:</strong> Hosts the Python/Flask backend and Socket.IO server that handles real-time multiplayer rooms, chat relay, WebRTC signaling, and backend-assisted offline AI matches on the website and Android app.</li>
+          <li><strong>Google Fonts:</strong> The main game page requests fonts (<code>Cinzel</code>, <code>Cinzel Decorative</code>, and <code>Rajdhani</code>) from <code>fonts.googleapis.com</code> and <code>fonts.gstatic.com</code>.</li>
+          <li><strong>Socket.IO CDN fallback (<code>cdnjs.cloudflare.com</code>):</strong> Referenced only as a fallback script if the locally bundled Socket.IO client library fails to load.</li>
+          <li><strong>Google STUN servers (and optional TURN relay):</strong> Used for WebRTC voice connection setup, as described in Section 3.</li>
+          <li><strong>Database connectivity status:</strong> Although the backend includes a PostgreSQL/SQLite connectivity check on its <code>/api/health</code> endpoint, the application does not store gameplay records, user profiles, chat logs, or player statistics in a database.</li>
+        </ul>
+      </section>
+
+      <section id="analytics-ads">
+        <h2>6. Analytics, Advertising &amp; Tracking</h2>
+        <p>
+          Based on the current application source code, KAZHUDHAI CLUB does not integrate third-party advertising networks, behavioral analytics SDKs (such as Google Analytics, Firebase Analytics, or Mixpanel), or cross-site tracking pixels on the website or Android app.
+        </p>
+        <p>
+          This Privacy Policy does not claim that zero technical data is processed, because standard internet delivery, multiplayer networking, WebRTC, and hosting infrastructure require processing technical request and connection metadata.
+        </p>
+      </section>
+
+      <section id="logs-ip">
+        <h2>7. IP Addresses, Connection Metadata &amp; Diagnostic Logs</h2>
+        <p>
+          It is important to distinguish between application-level logging and hosting-provider logging:
+        </p>
+        <ul>
+          <li><strong>Application logs:</strong> The game backend does not save IP addresses into an application database or user profile. It writes basic operational diagnostic messages to standard server output (for example, room creation/reconnection events containing room codes, display names, and transient socket IDs).</li>
+          <li><strong>Hosting &amp; infrastructure logs:</strong> Cloudflare Pages, Render, Google Fonts, and any contacted CDN/STUN/TURN servers automatically receive technical request data — such as your IP address, requested URL, timestamp, browser/user-agent string, and TLS/connection metadata — to deliver the service, maintain reliability, and prevent abuse. Their retention and handling are governed by those providers' respective privacy policies.</li>
+        </ul>
+      </section>
+
+      <section id="retention-deletion">
+        <h2>8. Data Retention &amp; Deletion</h2>
+        <h3>Server-side retention</h3>
+        <ul>
+          <li><strong>Multiplayer rooms &amp; chat:</strong> Held in volatile server memory only. When a player disconnects during a match, their seat is retained for a 120-second (2-minute) reconnection grace period. Chat stage histories are capped at 100 messages per stage and cleared on match restart, rematch, room removal, or server restart/redeploy.</li>
+          <li><strong>Offline AI sessions (website &amp; Android app):</strong> Held in volatile server memory on the backend until the session ends or the server restarts/redeploys.</li>
+          <li><strong>Hosting logs:</strong> Retained according to Cloudflare's, Render's, and third-party infrastructure providers' own operational retention periods.</li>
+        </ul>
+
+        <h3>Device-side retention &amp; how to delete your data</h3>
+        <ul>
+          <li>Leaving a multiplayer room clears the active session record in your browser's <code>sessionStorage</code> and <code>localStorage</code> (when not owned by another open tab).</li>
+          <li>You can delete all locally saved preferences, cached files, and player names at any time by clearing site data/cache in your browser settings, or on Android via <strong>Settings &rarr; Apps &rarr; KAZHUDHAI CLUB &rarr; Storage &rarr; Clear data</strong>.</li>
+          <li>Because no user accounts or persistent databases are maintained by the game, there is no stored account to delete. If you need to ask about operational or privacy matters, please use the contact channel in Section 12.</li>
+        </ul>
+      </section>
+
+      <section id="children">
+        <h2>9. Children's Privacy</h2>
+        <p>
+          KAZHUDHAI CLUB does not require registration or ask users to submit personal contact information, age, or identity documents. However, because online rooms allow user-chosen display names, user-generated text chat, and optional voice chat with other players, parents and guardians should supervise younger users when playing online.
+        </p>
+        <p>
+          If you believe a child has shared personal information in an active game session or have a privacy concern, please contact the operator using the contact details in Section 12.
+        </p>
+      </section>
+
+      <section id="security">
+        <h2>10. Security Practices &amp; Limitations</h2>
+        <p>The application implements several technical safeguards:</p>
+        <ul>
+          <li>HTTPS/WSS encrypted transport between the website/app and the backend server.</li>
+          <li>Server-authoritative gameplay with hidden-card privacy (opponents' hands are never sent to other players or spectators).</li>
+          <li>Exact-origin CORS validation for API and Socket.IO connections, plus security headers (<code>X-Content-Type-Options: nosniff</code>, <code>Referrer-Policy: strict-origin-when-cross-origin</code>, and <code>Permissions-Policy: microphone=(self)</code>).</li>
+          <li>Automated profanity moderation, HTML escaping for chat messages, and sliding-window chat rate limiting.</li>
+          <li>Restricted TURN credential issuance (only to authenticated, connected players in an active match).</li>
+        </ul>
+        <p>
+          No online service can guarantee absolute security. Automated moderation cannot block every form of unwanted content, and players should exercise care when sharing anything in public rooms or voice chat.
+        </p>
+      </section>
+
+      <section id="changes">
+        <h2>11. Changes to This Privacy Policy</h2>
+        <p>
+          This Privacy Policy may be updated when game features, hosting providers, or data practices change. Any updates will be published on this page with a revised Effective Date.
+        </p>
+      </section>
+
+      <section id="contact">
+        <h2>12. Contact Information</h2>
+        <p>
+          For privacy questions, feedback, or deletion inquiries regarding KAZHUDHAI CLUB, please contact:
+        </p>
+        <div class="summary-box">
+          <strong>Email:</strong> <a href="mailto:cskrrs21@gmail.com" style="color: var(--gold); text-decoration: underline;">cskrrs21@gmail.com</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>
+        KAZHUDHAI CLUB &middot; <a href="index.html">Return to Game</a> &middot; Effective Date: 29 December 2026
+      </p>
+    </footer>
+  </div>
+</body>
+</html>
