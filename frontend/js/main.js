@@ -121,6 +121,9 @@ const App = (() => {
     if (disabled) {
       closeInMatchChat();
       _hideRecentChatNotification();
+      if (typeof VoiceClient !== 'undefined' && typeof VoiceClient.leaveVoice === 'function') {
+        VoiceClient.leaveVoice();
+      }
     }
     if (typeof MenuUI !== 'undefined' && typeof MenuUI.syncPlatformChatUI === 'function') {
       MenuUI.syncPlatformChatUI();

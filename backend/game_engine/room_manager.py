@@ -77,11 +77,13 @@ class RoomPlayer:
 
 class Room:
     def __init__(self, code: str, is_private: bool, max_players: int = 4, deck_count: int = 1,
-                 room_name: str | None = None, chat_disabled: bool = False):
+                 room_name: str | None = None, chat_disabled: bool = False,
+                 voice_disabled: bool = False):
         self.code = code
         self.name: str | None = validate_room_name(room_name) if room_name is not None else None
         self.is_private = is_private
         self.chat_disabled: bool = bool(chat_disabled)
+        self.voice_disabled: bool = bool(voice_disabled)
         self.max_players = max(2, min(10, max_players))
         self.deck_count = max(1, min(6, deck_count))
         self.status = 'waiting'  # 'waiting', 'playing', 'finished'

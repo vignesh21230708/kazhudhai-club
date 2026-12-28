@@ -6,17 +6,97 @@ authoritative rule execution, zero-leak state delivery,
 instant leave/disconnect notifications, connection status tracking,
 and real-time game activity history synchronization.
 """
+import json
 import os
+import threading
 from flask import request
 from flask_socketio import emit, join_room, leave_room
 from config import Config
 from game_engine.room_manager import STATUS_TO_CHAT_STAGE, room_manager
 from game_engine.deck import SUIT_SYMBOLS
+from security.crazygames_auth import crazygames_token_verifier
 from security.moderation import MAX_CHAT_MESSAGE_LENGTH, MAX_LOBBY_CHAT_LENGTH
-from security.rate_limiter import chat_rate_limiter
+from security.rate_limiter import SlidingWindowRateLimiter, chat_rate_limiter
+
+MAX_VOICE_SIGNAL_BYTES = 32 * 1024
+_ALLOWED_SIGNAL_KEYS = frozenset({'type', 'sdp', 'candidate', 'sdpMid', 'sdpMLineIndex', 'usernameFragment'})
+_ALLOWED_SDP_TYPES = frozenset({'offer', 'answer', 'pranswer', 'rollback'})
+
+
+def _as_dict(data) -> dict:
+    """Safely normalize Socket.IO event payloads to a dict."""
+    return data if isinstance(data, dict) else {}
+
+
+def _validate_voice_signal(signal) -> tuple[bool, str]:
+    """Validate WebRTC SDP / ICE candidate signal structure and enforce 32 KB size limit."""
+    if not isinstance(signal, dict) or not signal:
+        return False, 'Malformed voice signal'
+    extra_keys = set(signal.keys()) - _ALLOWED_SIGNAL_KEYS
+    if extra_keys:
+        return False, 'Unexpected fields in voice signal'
+    try:
+        serialized = json.dumps(signal, separators=(',', ':'))
+    except (TypeError, ValueError):
+        return False, 'Unserializable voice signal'
+    if len(serialized.encode('utf-8')) > MAX_VOICE_SIGNAL_BYTES:
+        return False, 'Voice signal payload too large'
+
+    if 'type' in signal:
+        sig_type = signal.get('type')
+        if sig_type not in _ALLOWED_SDP_TYPES:
+            return False, 'Invalid WebRTC signal type'
+        sdp = signal.get('sdp')
+        if sdp is not None and not isinstance(sdp, str):
+            return False, 'Invalid SDP field'
+        return True, ''
+
+    if 'candidate' in signal:
+        cand = signal.get('candidate')
+        if isinstance(cand, dict):
+            inner = cand.get('candidate')
+            if not isinstance(inner, str):
+                return False, 'Invalid ICE candidate field'
+            if set(cand.keys()) - {'candidate', 'sdpMid', 'sdpMLineIndex', 'usernameFragment'}:
+                return False, 'Unexpected fields in ICE candidate'
+        elif not isinstance(cand, str):
+            return False, 'Invalid ICE candidate field'
+        sdp_mid = signal.get('sdpMid')
+        if sdp_mid is not None and not isinstance(sdp_mid, str):
+            return False, 'Invalid sdpMid field'
+        sdp_mline = signal.get('sdpMLineIndex')
+        if sdp_mline is not None and (isinstance(sdp_mline, bool) or not isinstance(sdp_mline, int)):
+            return False, 'Invalid sdpMLineIndex field'
+        ufrag = signal.get('usernameFragment')
+        if ufrag is not None and not isinstance(ufrag, str):
+            return False, 'Invalid usernameFragment field'
+        return True, ''
+
+    return False, 'Voice signal must be an SDP description or ICE candidate'
 
 
 def register_socket_events(socketio):
+
+    _auth_lock = threading.Lock()
+    # Maps Socket.IO sid -> server-verified CrazyGames identity dict (never from client claims)
+    _verified_platform_sessions: dict[str, dict] = {}
+    _auth_rate_limiter = SlidingWindowRateLimiter(max_events=10, window_seconds=60.0)
+
+    def _is_chat_restricted(room) -> bool:
+        return bool(Config.CHAT_DISABLED or getattr(room, 'chat_disabled', False))
+
+    def _is_voice_restricted(room) -> bool:
+        return bool(
+            Config.CRAZYGAMES_VOICE_DISABLED
+            or getattr(room, 'voice_disabled', False)
+            or getattr(room, 'chat_disabled', False)
+        )
+
+    def _safe_error_response(context: str, exc: Exception, fallback_msg: str = 'Unable to process request. Please try again.'):
+        if isinstance(exc, ValueError):
+            return {'success': False, 'message': str(exc)}
+        print(f"[SocketIO] {context} unexpected error ({exc.__class__.__name__})")
+        return {'success': False, 'message': fallback_msg}
 
     def _get_authenticated_player(room, player_id):
         """
@@ -85,10 +165,66 @@ def register_socket_events(socketio):
 
     @socketio.on('connect')
     def handle_connect():
+        # Origin is enforced strictly by Socket.IO CORS for browsers and is NEVER
+        # treated as authentication or proof of platform identity.
         pass
+
+    @socketio.on('verify_crazygames_session')
+    def handle_verify_crazygames_session(data):
+        """
+        Verify a CrazyGames SDK v3 user JWT token on the server using RS256.
+        - Rate-limited per socket to prevent verification spam / key-refresh DoS.
+        - Never logs the raw token.
+        - Never trusts client-supplied userId, username, platform, or disableChat flags.
+        - Binds verified identity strictly to request.sid.
+        """
+        allowed, retry_after = _auth_rate_limiter.allow(f"cg_auth:{request.sid}")
+        if not allowed:
+            return {
+                'success':    False,
+                'verified':   False,
+                'error_code': 'rate_limited',
+                'message':    f'Too many verification attempts. Please wait {max(1, int(retry_after))} seconds.',
+            }
+
+        data = _as_dict(data)
+        token = data.get('token')
+        result = crazygames_token_verifier.verify(token)
+        if not result.ok or not result.user:
+            return {
+                'success':    False,
+                'verified':   False,
+                'error_code': result.error_code or 'invalid_token',
+                'message':    result.message or 'Invalid CrazyGames authentication token.',
+            }
+
+        user = result.user
+        with _auth_lock:
+            _verified_platform_sessions[request.sid] = {
+                'platform':   'crazygames',
+                'user_id':    user.user_id,
+                'game_id':    user.game_id,
+                'username':   user.username,
+                'expires_at': user.expires_at,
+            }
+
+        return {
+            'success':  True,
+            'verified': True,
+            'platform': 'crazygames',
+            'user': {
+                'user_id':             user.user_id,
+                'username':            user.username,
+                'profile_picture_url': user.profile_picture_url,
+            },
+        }
 
     @socketio.on('disconnect')
     def handle_disconnect():
+        with _auth_lock:
+            _verified_platform_sessions.pop(request.sid, None)
+        _auth_rate_limiter.clear_prefix(f"cg_auth:{request.sid}")
+
         # Stage 4: Check if disconnecting socket belongs to a spectator first
         spec_room, spec = room_manager.handle_spectator_disconnect(request.sid)
         if spec_room and spec:
@@ -147,7 +283,7 @@ def register_socket_events(socketio):
 
     @socketio.on('client_connection_lost')
     def handle_client_connection_lost(data):
-        data = data or {}
+        data = _as_dict(data)
         room_code = (data.get('roomCode') or '').strip().upper()
         player_id = data.get('playerId')
         room = room_manager.get_room(room_code)
@@ -190,7 +326,7 @@ def register_socket_events(socketio):
     @socketio.on('create_room')
     def handle_create_room(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             player_name = data['playerName'] if 'playerName' in data else 'Player'
             room_name   = data.get('roomName') if 'roomName' in data else None
             is_private  = bool(data.get('isPrivate', True))
@@ -230,13 +366,12 @@ def register_socket_events(socketio):
                 'room':            room.to_lobby_summary(),
             }
         except Exception as e:
-            print(f"[SocketIO] create_room error: {e}")
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('create_room', e, 'Unable to create room. Please try again.')
 
     @socketio.on('join_room')
     def handle_join_room(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             player_name     = data['playerName'] if 'playerName' in data else 'Player'
             room_code       = (data.get('roomCode') or '').strip().upper()
             reconnect_token = data.get('reconnectToken')
@@ -296,13 +431,15 @@ def register_socket_events(socketio):
                 res_payload['post_match_status'] = room.get_post_match_status()
             return res_payload
         except Exception as e:
-            print(f"[SocketIO] join_room error for code '{data.get('roomCode')}': {e}")
-            return {'success': False, 'message': str(e)}
+            if isinstance(e, ValueError):
+                print(f"[SocketIO] join_room error for code '{data.get('roomCode')}': {e}")
+                return {'success': False, 'message': str(e)}
+            return _safe_error_response('join_room', e, 'Unable to join room. Please try again.')
 
     @socketio.on('leave_room')
     def handle_leave_room(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             room_code = (data.get('roomCode') or '').strip().upper()
             player_id = data.get('playerId')
             reason    = data.get('reason') or 'left'
@@ -354,7 +491,7 @@ def register_socket_events(socketio):
 
             return {'success': True}
         except Exception as e:
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('socket_event', e)
 
     def _execute_turn_timeout(room_code: str, expected_sequence: int):
         room = room_manager.get_room(room_code)
@@ -433,7 +570,7 @@ def register_socket_events(socketio):
     @socketio.on('start_game')
     def handle_start_game(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             room_code = (data.get('roomCode') or '').strip().upper()
             player_id = data.get('playerId')
 
@@ -479,12 +616,12 @@ def register_socket_events(socketio):
                 'deck_count': room.deck_count,
             }
         except Exception as e:
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('socket_event', e)
 
     @socketio.on('restart_game')
     def handle_restart_game(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             room_code = (data.get('roomCode') or '').strip().upper()
             player_id = data.get('playerId')
 
@@ -523,14 +660,14 @@ def register_socket_events(socketio):
                 'deck_count': room.deck_count,
             }
         except Exception as e:
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('socket_event', e)
 
     # ── Stage 2: Post-Match Ready / Not Ready & Play Again ──
 
     @socketio.on('set_post_match_ready')
     def handle_set_post_match_ready(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             room_code = (data.get('roomCode') or '').strip().upper()
             player_id = data.get('playerId')
             ready     = bool(data.get('ready', False))
@@ -550,12 +687,12 @@ def register_socket_events(socketio):
             emit('post_match_status', post_status, room=room.code)
             return {'success': True, 'post_match_status': post_status}
         except Exception as e:
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('socket_event', e)
 
     @socketio.on('play_again')
     def handle_play_again(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             room_code = (data.get('roomCode') or '').strip().upper()
             player_id = data.get('playerId')
 
@@ -592,14 +729,14 @@ def register_socket_events(socketio):
                 'deck_count': room.deck_count,
             }
         except Exception as e:
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('socket_event', e)
 
     @socketio.on('play_card')
     def handle_play_card(data):
         room = None
         verified_player_id = None
         try:
-            data = data or {}
+            data = _as_dict(data)
             room_code = (data.get('roomCode') or '').strip().upper()
             player_id = data.get('playerId')
             card_id   = data.get('cardId')
@@ -697,7 +834,7 @@ def register_socket_events(socketio):
 
     @socketio.on('get_room_state')
     def handle_get_room_state(data):
-        data = data or {}
+        data = _as_dict(data)
         room_code    = (data.get('roomCode') or '').strip().upper()
         player_id    = data.get('playerId')
         spectator_id = data.get('spectatorId')
@@ -740,7 +877,7 @@ def register_socket_events(socketio):
     @socketio.on('send_lobby_chat')
     def handle_send_lobby_chat(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             room_code    = (data.get('roomCode') or '').strip().upper()
             sender_id    = data.get('spectatorId') or data.get('playerId') or data.get('senderId')
             message_text = data.get('message')
@@ -756,7 +893,7 @@ def register_socket_events(socketio):
             if room.status != 'waiting':
                 return {'success': False, 'message': 'Chat is only available in the lobby'}
 
-            if Config.CHAT_DISABLED or getattr(room, 'chat_disabled', False):
+            if _is_chat_restricted(room):
                 return {'success': False, 'message': 'Chat is currently disabled.'}
 
             caller_spec = room.get_spectator_by_sid(request.sid)
@@ -795,12 +932,12 @@ def register_socket_events(socketio):
             emit('chat_message', chat_msg, room=room.code)
             return {'success': True, 'message': chat_msg}
         except Exception as e:
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('send_lobby_chat', e, 'Unable to send message. Please try again.')
 
     @socketio.on('send_chat_message')
     def handle_send_chat_message(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             room_code    = (data.get('roomCode') or '').strip().upper()
             sender_id    = data.get('senderId') or data.get('spectatorId') or data.get('playerId')
             stage        = (data.get('stage') or '').strip()
@@ -810,7 +947,7 @@ def register_socket_events(socketio):
             if not room:
                 return {'success': False, 'message': 'Room not found'}
 
-            if Config.CHAT_DISABLED or getattr(room, 'chat_disabled', False):
+            if _is_chat_restricted(room):
                 return {'success': False, 'message': 'Chat is currently disabled.'}
 
             caller_spec = room.get_spectator_by_sid(request.sid)
@@ -859,14 +996,14 @@ def register_socket_events(socketio):
                 emit('lobby_chat_message', chat_msg, room=room.code)
             return {'success': True, 'message': chat_msg}
         except Exception as e:
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('socket_event', e)
 
     # ── Stage 4: Live Spectator Mode ──
 
     @socketio.on('join_as_spectator')
     def handle_join_as_spectator(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             room_code = (data.get('roomCode') or '').strip().upper()
             if 'spectatorName' in data:
                 spectator_name = data['spectatorName']
@@ -911,12 +1048,12 @@ def register_socket_events(socketio):
                 'spectator_state': spec_state,
             }
         except Exception as e:
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('socket_event', e)
 
     @socketio.on('reconnect_spectator')
     def handle_reconnect_spectator(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             room_code = (data.get('roomCode') or '').strip().upper()
             token     = data.get('spectatorToken')
             if not room_code or not token:
@@ -959,12 +1096,12 @@ def register_socket_events(socketio):
                 'spectator_state': spec_state,
             }
         except Exception as e:
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('socket_event', e)
 
     @socketio.on('leave_spectator')
     def handle_leave_spectator(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             room_code    = (data.get('roomCode') or '').strip().upper()
             spectator_id = data.get('spectatorId')
 
@@ -985,21 +1122,30 @@ def register_socket_events(socketio):
                     emit('room_updated', room.to_lobby_summary(), room=room.code)
             return {'success': True}
         except Exception as e:
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('socket_event', e)
 
     @socketio.on('get_spectator_list')
     def handle_get_spectator_list(data):
-        data = data or {}
+        data = _as_dict(data)
         room_code = (data.get('roomCode') or '').strip().upper()
         room = room_manager.get_room(room_code)
         if not room:
-            return {'success': False, 'message': 'Room not found'}
+            return {'success': False, 'message': 'Unauthorized: must be a member of this room'}
+
+        # Require caller socket to belong to an active player or spectator in this room
+        _, player = room_manager.get_room_by_sid(request.sid)
+        is_active_player = bool(player and player.id in room.players and player.sid == request.sid and player.connected)
+        spec = room.get_spectator_by_sid(request.sid)
+        is_active_spec = bool(spec and spec.connected)
+        if not (is_active_player or is_active_spec):
+            return {'success': False, 'message': 'Unauthorized: must be a member of this room'}
+
         return {'success': True, **room.get_spectators_summary()}
 
     @socketio.on('send_reaction')
     def handle_send_reaction(data):
         try:
-            data = data or {}
+            data = _as_dict(data)
             room_code = (data.get('roomCode') or '').strip().upper()
             player_id = data.get('playerId')
             emoji     = (data.get('emoji') or '').strip()
@@ -1025,7 +1171,7 @@ def register_socket_events(socketio):
 
             return {'success': True}
         except Exception as e:
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('socket_event', e)
 
     @socketio.on('get_public_rooms')
     def handle_get_public_rooms():
@@ -1034,6 +1180,7 @@ def register_socket_events(socketio):
     @socketio.on('reconnect_session')
     def handle_reconnect(data):
         try:
+            data = _as_dict(data)
             token = data.get('reconnectToken')
             room_code = data.get('roomCode')
             player_id = data.get('playerId')
@@ -1110,40 +1257,65 @@ def register_socket_events(socketio):
                 }
             return res_data
         except Exception as e:
-            return {'success': False, 'message': str(e)}
+            return _safe_error_response('reconnect_session', e)
 
     # ── Match-Only WebRTC Voice Chat Signaling ──
 
     @socketio.on('get_ice_servers')
-    def handle_get_ice_servers():
+    def handle_get_ice_servers(data=None):
+        """
+        Return STUN configuration to all callers.
+        Return TURN credentials ONLY to an authenticated active player in an active
+        playing room where voice is not restricted (prevents TURN credential harvesting).
+        """
         ice_servers = [
             {'urls': [
                 'stun:stun.l.google.com:19302',
                 'stun:stun1.l.google.com:19302',
             ]}
         ]
-        turn_url = os.environ.get('TURN_SERVER_URL')
-        if turn_url:
-            urls = [u.strip() for u in turn_url.split(',') if u.strip()]
-            turn_cfg = {'urls': urls if len(urls) > 1 else (urls[0] if urls else turn_url.strip())}
-            turn_user = os.environ.get('TURN_USERNAME')
-            turn_cred = os.environ.get('TURN_CREDENTIAL')
-            if turn_user:
-                turn_cfg['username'] = turn_user
-            if turn_cred:
-                turn_cfg['credential'] = turn_cred
-            ice_servers.append(turn_cfg)
+
+        payload = _as_dict(data)
+        room_code = (payload.get('roomCode') or '').strip().upper()
+        player_id = payload.get('playerId')
+
+        authorized_for_turn = False
+        if room_code and player_id:
+            room = room_manager.get_room(room_code)
+            if (
+                room
+                and room.status == 'playing'
+                and not _is_voice_restricted(room)
+                and not _is_spectator_socket(room)
+                and _get_authenticated_player(room, player_id) is not None
+            ):
+                authorized_for_turn = True
+
+        if authorized_for_turn:
+            turn_url = os.environ.get('TURN_SERVER_URL')
+            if turn_url:
+                urls = [u.strip() for u in turn_url.split(',') if u.strip()]
+                turn_cfg = {'urls': urls if len(urls) > 1 else (urls[0] if urls else turn_url.strip())}
+                turn_user = os.environ.get('TURN_USERNAME')
+                turn_cred = os.environ.get('TURN_CREDENTIAL')
+                if turn_user:
+                    turn_cfg['username'] = turn_user
+                if turn_cred:
+                    turn_cfg['credential'] = turn_cred
+                ice_servers.append(turn_cfg)
 
         return {'success': True, 'iceServers': ice_servers}
 
     @socketio.on('voice_join')
     def handle_voice_join(data):
-        data = data or {}
+        data = _as_dict(data)
         room_code = (data.get('roomCode') or '').strip().upper()
         player_id = data.get('playerId')
         room = room_manager.get_room(room_code)
         if not room or room.status != 'playing':
             return {'success': False, 'message': 'Voice chat is only available during an active match'}
+        if _is_voice_restricted(room):
+            return {'success': False, 'message': 'Voice chat is currently disabled.'}
         if _is_spectator_socket(room) or (player_id and player_id in room.spectators):
             return {'success': False, 'message': 'Spectators cannot use voice chat'}
         player = _get_authenticated_player(room, player_id)
@@ -1176,7 +1348,7 @@ def register_socket_events(socketio):
 
     @socketio.on('voice_signal')
     def handle_voice_signal(data):
-        data = data or {}
+        data = _as_dict(data)
         room_code      = (data.get('roomCode') or '').strip().upper()
         target_peer_id = data.get('targetPeerId')
         signal         = data.get('signal')
@@ -1185,11 +1357,17 @@ def register_socket_events(socketio):
         room = room_manager.get_room(room_code)
         if not room or room.status != 'playing':
             return {'success': False, 'message': 'Voice chat available only during match'}
+        if _is_voice_restricted(room):
+            return {'success': False, 'message': 'Voice chat is currently disabled.'}
         if _is_spectator_socket(room) or (from_peer_id and from_peer_id in room.spectators):
             return {'success': False, 'message': 'Spectators cannot use voice chat'}
         sender_player = _get_authenticated_player(room, from_peer_id)
         if not sender_player:
             return {'success': False, 'message': 'Unauthorized: socket does not match player identity'}
+
+        sig_ok, sig_err = _validate_voice_signal(signal)
+        if not sig_ok:
+            return {'success': False, 'message': sig_err}
 
         target_player = room.players.get(target_peer_id)
         if (
@@ -1209,7 +1387,7 @@ def register_socket_events(socketio):
 
     @socketio.on('voice_leave')
     def handle_voice_leave(data):
-        data = data or {}
+        data = _as_dict(data)
         room_code = (data.get('roomCode') or '').strip().upper()
         player_id = data.get('playerId')
         room = room_manager.get_room(room_code)

@@ -15,6 +15,7 @@ from flask_cors import CORS
 from flask_socketio import SocketIO
 from config import Config
 from game_engine.room_manager import room_manager
+from security.origins import get_flask_cors_origins, socketio_cors_validator
 
 # ── Create Flask app ──
 app = Flask(
@@ -23,16 +24,28 @@ app = Flask(
     static_url_path='',
 )
 app.config.from_object(Config)
-CORS(app)
+CORS(
+    app,
+    resources={r'/api/*': {'origins': get_flask_cors_origins()}},
+    supports_credentials=False,
+)
 
 # ── SocketIO Setup ──
 socketio = SocketIO(
     app,
-    cors_allowed_origins="*",
+    cors_allowed_origins=socketio_cors_validator,
+    cors_credentials=False,
     async_mode=Config.ASYNC_MODE,
     ping_timeout=25,
     ping_interval=10,
 )
+
+
+@app.after_request
+def _apply_security_headers(response):
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+    return response
 
 # ── Register Blueprints ──
 from api.offline_routes import offline_bp

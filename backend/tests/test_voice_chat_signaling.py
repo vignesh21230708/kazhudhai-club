@@ -27,8 +27,9 @@ class TestVoiceChatSignaling(unittest.TestCase):
         room_manager.rooms.clear()
 
     def test_01_ice_servers_default_and_turn_env(self):
-        """get_ice_servers returns STUN and dynamically appends TURN from env vars."""
+        """get_ice_servers returns STUN-only when unauthenticated and appends TURN for active in-match players."""
         c1 = self.socketio.test_client(self.app)
+        c2 = self.socketio.test_client(self.app)
 
         # 1. Default without TURN
         res = c1.emit('get_ice_servers', callback=True)
@@ -41,7 +42,18 @@ class TestVoiceChatSignaling(unittest.TestCase):
         os.environ['TURN_CREDENTIAL'] = 'testsecret'
 
         try:
-            res_turn = c1.emit('get_ice_servers', callback=True)
+            # Unauthenticated request receives STUN-only (no TURN credentials leaked)
+            res_unauth = c1.emit('get_ice_servers', callback=True)
+            self.assertTrue(res_unauth['success'])
+            self.assertFalse(any('relay.kazhudhai.club' in str(s.get('urls')) for s in res_unauth['iceServers']))
+
+            # Authenticated active player in playing room receives STUN + TURN
+            r1 = c1.emit('create_room', {'playerName': 'Alice', 'maxPlayers': 2}, callback=True)
+            code, p1_id = r1['room_code'], r1['player_id']
+            c2.emit('join_room', {'roomCode': code, 'playerName': 'Bob'}, callback=True)
+            c1.emit('start_game', {'roomCode': code, 'playerId': p1_id}, callback=True)
+
+            res_turn = c1.emit('get_ice_servers', {'roomCode': code, 'playerId': p1_id}, callback=True)
             self.assertTrue(res_turn['success'])
             turn_entry = next((s for s in res_turn['iceServers'] if 'relay.kazhudhai.club' in str(s.get('urls'))), None)
             self.assertIsNotNone(turn_entry)
@@ -149,14 +161,20 @@ class TestVoiceChatSignaling(unittest.TestCase):
         self.assertEqual(left_events[0]['args'][0]['peerId'], p2_id)
 
     def test_05_ice_servers_comma_separated_turn_urls(self):
-        """get_ice_servers supports comma-separated TURN URLs for multiple transports."""
+        """get_ice_servers supports comma-separated TURN URLs for authenticated in-match players."""
         c1 = self.socketio.test_client(self.app)
+        c2 = self.socketio.test_client(self.app)
         os.environ['TURN_SERVER_URL'] = 'turn:relay1.kazhudhai.club:3478?transport=udp,turn:relay2.kazhudhai.club:3478?transport=tcp'
         os.environ['TURN_USERNAME']   = 'testuser'
         os.environ['TURN_CREDENTIAL'] = 'testsecret'
 
         try:
-            res_turn = c1.emit('get_ice_servers', callback=True)
+            r1 = c1.emit('create_room', {'playerName': 'Alice', 'maxPlayers': 2}, callback=True)
+            code, p1_id = r1['room_code'], r1['player_id']
+            c2.emit('join_room', {'roomCode': code, 'playerName': 'Bob'}, callback=True)
+            c1.emit('start_game', {'roomCode': code, 'playerId': p1_id}, callback=True)
+
+            res_turn = c1.emit('get_ice_servers', {'roomCode': code, 'playerId': p1_id}, callback=True)
             self.assertTrue(res_turn['success'])
             turn_entry = next((s for s in res_turn['iceServers'] if 'relay1.kazhudhai.club' in str(s.get('urls'))), None)
             self.assertIsNotNone(turn_entry)

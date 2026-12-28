@@ -226,6 +226,15 @@ const VoiceClient = (() => {
   function startVoice(socket, roomCode, playerId, playerName) {
     if (!socket || !roomCode || !playerId) return;
 
+    // Respect platform-level chat/voice restrictions (e.g. CrazyGames disableChat).
+    // No-op on standalone website & Android TWA where isChatDisabled() is false.
+    if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.isChatDisabled === 'function' && PlatformAdapter.isChatDisabled()) {
+      _cleanupVoiceResources();
+      _cacheDOM();
+      if (_containerEl) _containerEl.classList.add('hidden');
+      return;
+    }
+
     // Clean up any stale peer connections and microphone state before (re)initializing
     _cleanupVoiceResources();
 
@@ -248,8 +257,8 @@ const VoiceClient = (() => {
     // Register voice signaling listeners immediately so no incoming offer or candidate is dropped
     _registerSignalingListeners();
 
-    // Fetch authoritative ICE server configuration from server
-    _socket.emit('get_ice_servers', (res) => {
+    // Fetch authoritative ICE server configuration from server (passing room/player identity)
+    _socket.emit('get_ice_servers', { roomCode: _roomCode, playerId: _localPlayerId }, (res) => {
       if (!_isVoiceActive) return;
       if (res && res.success && Array.isArray(res.iceServers) && res.iceServers.length > 0) {
         _iceServers = res.iceServers;

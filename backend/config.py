@@ -55,3 +55,16 @@ class Config:
         os.environ.get('CRAZYGAMES_CHAT_DISABLED', '').lower() in ('true', '1', 'yes')
         or os.environ.get('CHAT_DISABLED', '').lower() in ('true', '1', 'yes')
     )
+
+    # ── CrazyGames Phase 3: Server-Side Platform Verification & Security ──
+    CRAZYGAMES_GAME_ID = os.environ.get('CRAZYGAMES_GAME_ID', '').strip()
+    CRAZYGAMES_PUBLIC_KEY_URL = 'https://sdk.crazygames.com/publicKey.json'
+    # Optional — only enforced if explicitly set (official docs do not mandate iss/aud)
+    CRAZYGAMES_EXPECTED_ISSUER = os.environ.get('CRAZYGAMES_EXPECTED_ISSUER', '').strip()
+    CRAZYGAMES_EXPECTED_AUDIENCE = os.environ.get('CRAZYGAMES_EXPECTED_AUDIENCE', '').strip()
+    # Optional kill-switch for voice chat on CrazyGames-dedicated deployments (default False)
+    CRAZYGAMES_VOICE_DISABLED = (
+        os.environ.get('CRAZYGAMES_VOICE_DISABLED', '').lower() in ('true', '1', 'yes')
+    )
+    # Optional comma-separated explicit origins (wildcards rejected in security/origins.py)
+    ALLOWED_ORIGINS = os.environ.get('ALLOWED_ORIGINS', '').strip()
