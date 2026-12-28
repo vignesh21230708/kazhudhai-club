@@ -9,6 +9,7 @@ and real-time game activity history synchronization.
 import json
 import os
 import threading
+import time
 from flask import request
 from flask_socketio import emit, join_room, leave_room
 from config import Config
@@ -109,6 +110,105 @@ def register_socket_events(socketio):
             return {'success': False, 'message': str(exc)}
         print(f"[SocketIO] {context} unexpected error ({exc.__class__.__name__})")
         return {'success': False, 'message': fallback_msg}
+
+    def _get_valid_verified_session(sid: str | None) -> dict | None:
+        """Return server-verified session for sid if present and not expired; auto-evict expired."""
+        if not sid:
+            return None
+        now = time.time()
+        with _auth_lock:
+            sess = _verified_platform_sessions.get(sid)
+            if not sess:
+                return None
+            exp = sess.get('expires_at')
+            if not isinstance(exp, (int, float)) or exp <= now:
+                _verified_platform_sessions.pop(sid, None)
+                return None
+            return dict(sess)
+
+    def _attach_verified_identity(entity, verified: dict | None) -> None:
+        """Copy ONLY server-verified identity onto RoomPlayer or RoomSpectator."""
+        if not entity or not verified:
+            return
+        entity.verified_platform = verified.get('platform')
+        entity.verified_user_id = verified.get('user_id')
+        entity.verified_username = verified.get('username')
+        entity.verified_expires_at = verified.get('expires_at')
+
+    def _clear_verified_identity(entity) -> None:
+        if not entity:
+            return
+        entity.verified_platform = None
+        entity.verified_user_id = None
+        entity.verified_username = None
+        entity.verified_expires_at = None
+
+    def _has_verified_identity_mismatch(existing_uid: str | None, existing_exp, new_sid: str) -> bool:
+        """
+        Pure pre-mutation check BEFORE changing room ownership or socket SID:
+        Returns True when the existing slot has an unexpired verified CrazyGames identity
+        and the incoming socket has a DIFFERENT verified CrazyGames identity.
+        Never mutates the entity, old_sid, or new_sid.
+        """
+        if not existing_uid:
+            return False
+        now = time.time()
+        if not isinstance(existing_exp, (int, float)) or existing_exp <= now:
+            return False
+        new_sess = _get_valid_verified_session(new_sid)
+        if not new_sess:
+            return False
+        return new_sess.get('user_id') != existing_uid
+
+    def _migrate_verified_identity_on_reconnect(entity, old_sid: str | None, new_sid: str) -> dict:
+        """
+        Securely migrate or invalidate a RoomPlayer/RoomSpectator's verified platform identity
+        across socket reconnection:
+        - Always invalidates old_sid so the old socket cannot retain active verified state.
+        - Rejects transferring a different verified user's identity into this session.
+        - Evicts expired verified identities and signals needs_reverification=True.
+        - Guests (no verified identity on entity or new_sid) remain unaffected.
+        """
+        now = time.time()
+        with _auth_lock:
+            if old_sid and old_sid != new_sid:
+                _verified_platform_sessions.pop(old_sid, None)
+            new_sess = _verified_platform_sessions.get(new_sid)
+            if new_sess:
+                exp = new_sess.get('expires_at')
+                if not isinstance(exp, (int, float)) or exp <= now:
+                    _verified_platform_sessions.pop(new_sid, None)
+                    new_sess = None
+            new_sess = dict(new_sess) if new_sess else None
+
+        existing_uid = getattr(entity, 'verified_user_id', None)
+        existing_exp = getattr(entity, 'verified_expires_at', None)
+
+        if new_sess:
+            if existing_uid and new_sess.get('user_id') != existing_uid:
+                # Never allow one verified CrazyGames user to overwrite another's session slot
+                with _auth_lock:
+                    _verified_platform_sessions.pop(new_sid, None)
+                return {'platform_auth_status': 'identity_mismatch', 'needs_reverification': True}
+            _attach_verified_identity(entity, new_sess)
+            return {'platform_auth_status': 'verified', 'needs_reverification': False}
+
+        if existing_uid:
+            if isinstance(existing_exp, (int, float)) and existing_exp > now:
+                migrated = {
+                    'platform':   getattr(entity, 'verified_platform', None) or 'crazygames',
+                    'user_id':    existing_uid,
+                    'game_id':    getattr(Config, 'CRAZYGAMES_GAME_ID', '') or '',
+                    'username':   getattr(entity, 'verified_username', None),
+                    'expires_at': int(existing_exp),
+                }
+                with _auth_lock:
+                    _verified_platform_sessions[new_sid] = migrated
+                return {'platform_auth_status': 'migrated', 'needs_reverification': False}
+            _clear_verified_identity(entity)
+            return {'platform_auth_status': 'expired', 'needs_reverification': True}
+
+        return {'platform_auth_status': 'guest', 'needs_reverification': False}
 
     def _get_authenticated_player(room, player_id):
         """
@@ -211,14 +311,31 @@ def register_socket_events(socketio):
             }
 
         user = result.user
+        verified_entry = {
+            'platform':   'crazygames',
+            'user_id':    user.user_id,
+            'game_id':    user.game_id,
+            'username':   user.username,
+            'expires_at': user.expires_at,
+        }
+
+        # Prevent binding a different verified user onto an active room slot already owned by someone else
+        active_room, active_player = room_manager.get_room_by_sid(request.sid)
+        active_spec_room, active_spec = room_manager.get_spectator_by_sid(request.sid)
+        active_entity = active_player or active_spec
+        if active_entity is not None:
+            existing_uid = getattr(active_entity, 'verified_user_id', None)
+            if existing_uid and existing_uid != user.user_id:
+                return {
+                    'success':    False,
+                    'verified':   False,
+                    'error_code': 'identity_mismatch',
+                    'message':    'Verified account does not match the active session.',
+                }
+            _attach_verified_identity(active_entity, verified_entry)
+
         with _auth_lock:
-            _verified_platform_sessions[request.sid] = {
-                'platform':   'crazygames',
-                'user_id':    user.user_id,
-                'game_id':    user.game_id,
-                'username':   user.username,
-                'expires_at': user.expires_at,
-            }
+            _verified_platform_sessions[request.sid] = verified_entry
 
         return {
             'success':  True,
@@ -360,6 +477,7 @@ def register_socket_events(socketio):
                 sid=request.sid,
                 room_name=room_name,
             )
+            _attach_verified_identity(host, _get_valid_verified_session(request.sid))
             _clear_voice_peers(room)
             join_room(room.code)
 
@@ -388,12 +506,31 @@ def register_socket_events(socketio):
             room_code       = (data.get('roomCode') or '').strip().upper()
             reconnect_token = data.get('reconnectToken')
 
+            room_before = room_manager.get_room(room_code)
+            existing_by_token = room_before.get_player_by_token(reconnect_token.strip()) if (room_before and isinstance(reconnect_token, str) and reconnect_token.strip()) else None
+            old_player_sid = existing_by_token.sid if existing_by_token else None
+
+            if existing_by_token is not None and _has_verified_identity_mismatch(
+                existing_by_token.verified_user_id,
+                existing_by_token.verified_expires_at,
+                request.sid,
+            ):
+                return {
+                    'success':    False,
+                    'error_code': 'identity_mismatch',
+                    'message':    'Verified account does not match this session.',
+                }
+
             room, player = room_manager.join_room(
                 room_code=room_code,
                 player_name=player_name,
                 sid=request.sid,
                 reconnect_token=reconnect_token,
             )
+            if existing_by_token is not None and player is existing_by_token:
+                _migrate_verified_identity_on_reconnect(player, old_player_sid, request.sid)
+            else:
+                _attach_verified_identity(player, _get_valid_verified_session(request.sid))
             join_room(room.code)
 
             print(f"[SocketIO] Player joined: code={room.code}, player={player.name}, sid={request.sid}")
@@ -1029,6 +1166,7 @@ def register_socket_events(socketio):
                 spectator_name=spectator_name,
                 sid=request.sid,
             )
+            _attach_verified_identity(spec, _get_valid_verified_session(request.sid))
             join_room(room.code)
 
             spec_summary = room.get_spectators_summary()
@@ -1071,6 +1209,33 @@ def register_socket_events(socketio):
             if not room_code or not token:
                 return {'success': False, 'message': 'Spectator session details missing'}
 
+            old_spec_sid = None
+            existing_spec_uid = None
+            existing_spec_exp = None
+            room_before = room_manager.get_room(room_code)
+            if room_before and isinstance(token, str):
+                clean_tok = token.strip()
+                matched_live = False
+                for existing_s in room_before.spectators.values():
+                    if existing_s.reconnect_token == clean_tok:
+                        old_spec_sid = existing_s.sid
+                        existing_spec_uid = existing_s.verified_user_id
+                        existing_spec_exp = existing_s.verified_expires_at
+                        matched_live = True
+                        break
+                if not matched_live:
+                    saved_spec = room_before.disconnected_spectators.get(clean_tok)
+                    if saved_spec:
+                        existing_spec_uid = saved_spec.get('verified_user_id')
+                        existing_spec_exp = saved_spec.get('verified_expires_at')
+
+            if _has_verified_identity_mismatch(existing_spec_uid, existing_spec_exp, request.sid):
+                return {
+                    'success':    False,
+                    'error_code': 'identity_mismatch',
+                    'message':    'Verified account does not match this session.',
+                }
+
             room, spec = room_manager.reconnect_spectator(
                 room_code=room_code,
                 spectator_token=token,
@@ -1079,6 +1244,7 @@ def register_socket_events(socketio):
             if not room or not spec:
                 return {'success': False, 'message': 'Spectator session expired or room closed'}
 
+            auth_migration = _migrate_verified_identity_on_reconnect(spec, old_spec_sid, request.sid)
             join_room(room.code)
             spec_summary = room.get_spectators_summary()
             emit('spectators_updated', spec_summary, room=room.code)
@@ -1103,9 +1269,11 @@ def register_socket_events(socketio):
                 'room_status':     room.status,
                 'match_id':        room.match_id,
                 'room':            room.to_lobby_summary(),
-                'spectators':      spec_summary['spectators'],
-                'spectator_count': spec_summary['spectator_count'],
-                'spectator_state': spec_state,
+                'spectators':           spec_summary['spectators'],
+                'spectator_count':      spec_summary['spectator_count'],
+                'spectator_state':      spec_state,
+                'platform_auth_status': auth_migration['platform_auth_status'],
+                'needs_reverification': auth_migration['needs_reverification'],
             }
         except Exception as e:
             return _safe_error_response('socket_event', e)
@@ -1199,6 +1367,35 @@ def register_socket_events(socketio):
             if not token:
                 return {'success': False, 'message': 'Token missing'}
 
+            old_player_sid = None
+            existing_p = None
+            if isinstance(token, str) and token.strip():
+                clean_tok = token.strip()
+                if room_code:
+                    room_before = room_manager.get_room(room_code)
+                    if room_before:
+                        existing_p = room_before.get_player_by_token(clean_tok)
+                else:
+                    for cand_r in list(room_manager.rooms.values()):
+                        existing_p = cand_r.get_player_by_token(clean_tok)
+                        if existing_p:
+                            break
+                if existing_p:
+                    # Only enforce mismatch if optional player_id agrees (matches reconnect_player slot rules)
+                    clean_pid = player_id.strip() if (player_id and isinstance(player_id, str)) else None
+                    if not clean_pid or clean_pid == existing_p.id:
+                        if _has_verified_identity_mismatch(
+                            existing_p.verified_user_id,
+                            existing_p.verified_expires_at,
+                            request.sid,
+                        ):
+                            return {
+                                'success':    False,
+                                'error_code': 'identity_mismatch',
+                                'message':    'Verified account does not match this session.',
+                            }
+                    old_player_sid = existing_p.sid
+
             room, player = room_manager.reconnect_player(
                 token,
                 request.sid,
@@ -1208,6 +1405,7 @@ def register_socket_events(socketio):
             if not room or not player:
                 return {'success': False, 'message': 'Invalid session or room closed'}
 
+            auth_migration = _migrate_verified_identity_on_reconnect(player, old_player_sid, request.sid)
             print(f"[SocketIO] Reconnected: code={room.code}, player={player.name}, sid={request.sid}")
 
             player.departure_notified = False
@@ -1248,13 +1446,15 @@ def register_socket_events(socketio):
                 emit('post_match_status', room.get_post_match_status(), room=room.code)
 
             res_data = {
-                'success':     True,
-                'room_code':   room.code,
-                'player_id':   player.id,
-                'player_name': player.name,
-                'is_host':     player.is_host,
-                'room_status': room.status,
-                'room':        room.to_lobby_summary(),
+                'success':              True,
+                'room_code':            room.code,
+                'player_id':            player.id,
+                'player_name':          player.name,
+                'is_host':              player.is_host,
+                'room_status':          room.status,
+                'room':                 room.to_lobby_summary(),
+                'platform_auth_status': auth_migration['platform_auth_status'],
+                'needs_reverification': auth_migration['needs_reverification'],
             }
             if room.status == 'finished':
                 kazhudhai = next((r for r in (room.game_state.rankings if room.game_state else []) if r.get('is_kazhudhai')), None)

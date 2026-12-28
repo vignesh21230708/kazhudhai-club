@@ -43,6 +43,11 @@ class RoomSpectator:
     connected: bool = True
     joined_at: float = field(default_factory=time.time)
     reconnect_token: str = field(default_factory=lambda: secrets.token_hex(24))
+    # Internal server-verified platform identity (NEVER exposed in to_summary())
+    verified_platform: str | None = None
+    verified_user_id: str | None = None
+    verified_username: str | None = None
+    verified_expires_at: int | None = None
 
     def to_summary(self) -> dict:
         return {
@@ -63,6 +68,11 @@ class RoomPlayer:
     departure_reason: str | None = None
     reconnect_token: str = field(default_factory=lambda: secrets.token_hex(24))
     disconnected_at: float | None = None
+    # Internal server-verified platform identity (NEVER exposed in to_summary())
+    verified_platform: str | None = None
+    verified_user_id: str | None = None
+    verified_username: str | None = None
+    verified_expires_at: int | None = None
 
     def to_summary(self) -> dict:
         return {
@@ -704,9 +714,13 @@ class RoomManager:
         if room and spec:
             room.remove_spectator(spec.id)
             room.disconnected_spectators[spec.reconnect_token] = {
-                'id':              spec.id,
-                'name':            spec.name,
-                'disconnected_at': time.time(),
+                'id':                  spec.id,
+                'name':                spec.name,
+                'disconnected_at':     time.time(),
+                'verified_platform':   spec.verified_platform,
+                'verified_user_id':    spec.verified_user_id,
+                'verified_username':   spec.verified_username,
+                'verified_expires_at': spec.verified_expires_at,
             }
             if room.status == 'finished':
                 all_left = all(p.status == 'left' for p in room.players.values())
@@ -748,6 +762,10 @@ class RoomManager:
             sid=new_sid,
             connected=True,
             reconnect_token=clean_token,
+            verified_platform=saved.get('verified_platform'),
+            verified_user_id=saved.get('verified_user_id'),
+            verified_username=saved.get('verified_username'),
+            verified_expires_at=saved.get('verified_expires_at'),
         )
         room.spectators[restored.id] = restored
         return room, restored

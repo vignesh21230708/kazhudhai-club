@@ -22,6 +22,100 @@ const OnlineClient = (() => {
   let _postMatchStatus  = null;
   let _restartInFlight  = false;
   let _playAgainInFlight = false;
+  let _platformAuthPromise = null;
+  let _platformAuthVerified = false;
+  let _sdkReadyVerifyAttempted = false;
+
+  /**
+   * Optional CrazyGames JWT verification:
+   * - Runs ONLY on CrazyGames when SDK v3 is ready.
+   * - Never blocks guest users or requires login.
+   * - Never logs raw JWT tokens.
+   * - Standalone website & Android TWA immediately skip with zero calls.
+   */
+  async function verifyPlatformIdentity(forceRefresh = false) {
+    if (
+      typeof PlatformAdapter === 'undefined' ||
+      typeof PlatformAdapter.isCrazyGames !== 'function' ||
+      !PlatformAdapter.isCrazyGames() ||
+      typeof PlatformAdapter.isSdkReady !== 'function' ||
+      !PlatformAdapter.isSdkReady() ||
+      typeof PlatformAdapter.getPlatformUserToken !== 'function'
+    ) {
+      return { verified: false, skipped: true };
+    }
+    if (!_socket || !_socket.connected) {
+      return { verified: false, skipped: true };
+    }
+    if (_platformAuthVerified && !forceRefresh) {
+      return { verified: true, cached: true };
+    }
+    if (_platformAuthPromise && !forceRefresh) {
+      return _platformAuthPromise;
+    }
+
+    _platformAuthPromise = (async () => {
+      try {
+        const token = await PlatformAdapter.getPlatformUserToken();
+        if (!token || typeof token !== 'string') {
+          return { verified: false, guest: true };
+        }
+        return await new Promise((resolve) => {
+          let settled = false;
+          const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            resolve({ verified: false, error: 'timeout' });
+          }, 5000);
+
+          _socket.emit('verify_crazygames_session', { token }, (res) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (res && res.success && res.verified) {
+              _platformAuthVerified = true;
+              resolve({ verified: true, platform: res.platform, user: res.user || null });
+            } else {
+              _platformAuthVerified = false;
+              resolve({ verified: false, error: (res && res.error_code) || 'invalid_token' });
+            }
+          });
+        });
+      } catch (_) {
+        _platformAuthVerified = false;
+        return { verified: false, error: 'token_unavailable' };
+      } finally {
+        _platformAuthPromise = null;
+      }
+    })();
+
+    return _platformAuthPromise;
+  }
+
+  /**
+   * Called once PlatformAdapter.init() completes so sockets that connected before
+   * SDK readiness still perform exactly one optional JWT verification attempt.
+   * No-op on standalone web/TWA, guest sessions, or failed/disabled SDK init.
+   */
+  function onPlatformSdkReady() {
+    if (
+      typeof PlatformAdapter === 'undefined' ||
+      typeof PlatformAdapter.isCrazyGames !== 'function' ||
+      !PlatformAdapter.isCrazyGames() ||
+      typeof PlatformAdapter.isSdkReady !== 'function' ||
+      !PlatformAdapter.isSdkReady()
+    ) {
+      return Promise.resolve({ verified: false, skipped: true });
+    }
+    if (!_socket || !_socket.connected) {
+      return Promise.resolve({ verified: false, skipped: true });
+    }
+    if (_platformAuthVerified || _sdkReadyVerifyAttempted) {
+      return _platformAuthPromise || Promise.resolve({ verified: _platformAuthVerified, skipped: true });
+    }
+    _sdkReadyVerifyAttempted = true;
+    return verifyPlatformIdentity(false);
+  }
 
   function setSpectatingIntent(val) {
     _spectatingIntent = !!val;
@@ -164,6 +258,9 @@ const OnlineClient = (() => {
         TableUI.updatePlayerStatus(_playerId || 'human', 'connected');
       }
 
+      // Optional non-blocking CrazyGames JWT verification (no-op on web/TWA & guests)
+      verifyPlatformIdentity(false).catch(() => {});
+
       // Restore active spectator or player session safely after reconnect
       if (_isSpectator && _roomCode && _spectatorToken) {
         reconnectSpectator();
@@ -182,6 +279,8 @@ const OnlineClient = (() => {
 
     _socket.on('disconnect', (reason) => {
       console.log('[OnlineClient] Disconnected:', reason);
+      _platformAuthVerified = false;
+      _sdkReadyVerifyAttempted = false;
       _updateConnectionStatusUI('disconnected', '🔴 Disconnected - reconnecting…');
       if (typeof TableUI !== 'undefined') {
         TableUI.updatePlayerStatus(_playerId || 'human', 'disconnected');
@@ -959,6 +1058,9 @@ const OnlineClient = (() => {
         _spectatorName  = res.spectator_name || _spectatorName;
         _spectatorToken = res.spectator_token || _spectatorToken;
         _matchId        = res.match_id || _matchId;
+        if (res.needs_reverification) {
+          verifyPlatformIdentity(true).catch(() => {});
+        }
         if (res.spectator_state && typeof App !== 'undefined' && App.renderSpectatorState) {
           App.renderSpectatorState(res.spectator_state);
         }
@@ -1025,6 +1127,9 @@ const OnlineClient = (() => {
         }
 
         console.log('[OnlineClient] Successfully reconnected to room', _roomCode);
+        if (res.needs_reverification) {
+          verifyPlatformIdentity(true).catch(() => {});
+        }
 
         if (res.room_status === 'waiting') {
           MenuUI.showWaitingRoom(res.room, _playerId, false);
@@ -1263,6 +1368,8 @@ const OnlineClient = (() => {
     sendStageChatMessage,
     leaveRoom,
     reconnectSession,
+    verifyPlatformIdentity,
+    onPlatformSdkReady,
     disconnect,
     _waitForSocketIO,
     _ensureSocketAsync,

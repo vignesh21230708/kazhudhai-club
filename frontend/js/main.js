@@ -694,12 +694,37 @@ const App = (() => {
       window.addEventListener('popstate', _handlePopState);
       _backNavBound = true;
     }
+    // CrazyGames iframe safeguard: prevent arrow/space page scrolling without breaking inputs
+    if (
+      typeof PlatformAdapter !== 'undefined' &&
+      typeof PlatformAdapter.isCrazyGames === 'function' &&
+      PlatformAdapter.isCrazyGames() &&
+      typeof window !== 'undefined' &&
+      typeof window.addEventListener === 'function'
+    ) {
+      window.addEventListener('keydown', (e) => {
+        if (!e || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Spacebar'].includes(e.key)) {
+          return;
+        }
+        const t = e.target;
+        const tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) {
+          return;
+        }
+        if (typeof e.preventDefault === 'function') {
+          e.preventDefault();
+        }
+      }, { passive: false });
+    }
     console.log('[KAZHUDHAI CLUB] Integrated Stages 1–5 Active.');
 
     if (typeof PlatformAdapter !== 'undefined' && typeof PlatformAdapter.init === 'function') {
       PlatformAdapter.init()
         .then(() => {
           _syncPlatformSettingsUI();
+          if (typeof OnlineClient !== 'undefined' && typeof OnlineClient.onPlatformSdkReady === 'function') {
+            OnlineClient.onPlatformSdkReady().catch(() => {});
+          }
           if (typeof PlatformAdapter.wakeBackend === 'function' && PlatformAdapter.isExternalBackend()) {
             PlatformAdapter.wakeBackend();
           }

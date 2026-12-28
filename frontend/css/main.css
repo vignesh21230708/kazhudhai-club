@@ -107,8 +107,10 @@ button {
   font-family: var(--font-body);
 }
 
-input {
+input, textarea {
   font-family: var(--font-body);
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* ── Screen System ── */
